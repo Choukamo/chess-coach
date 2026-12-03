@@ -1,0 +1,53 @@
+:root {
+  /* Surface & Ink Palette — Editorial Chess Study */
+  --bg-parchment: #F6F3EC;
+  --bg-paper: #FFFDF9;
+  --bg-muted: #EFE9DC;
+  --bg-subtle: #EAE3D5;
+  --border-stone: #E4DDD0;
+  --border-strong: #CFC6B4;
+
+  --ink-primary: #1B1917;
+  --ink-secondary: #5C564E;
+  --ink-muted: #847C71;
+
+  /* Tournament Felt & Semantic Accents */
+  --accent-felt: #255F3E;
+  --accent-felt-hover: #1B492F;
+  --accent-felt-soft: rgba(37, 95, 62, 0.1);
+  --accent-felt-tint: #EEF5F0;
+
+  --color-blunder: #C53B2B;
+  --color-blunder-soft: #FDECE9;
+  --color-mistake: #C06C12;
+  --color-mistake-soft: #FDF3E7;
+  --color-inaccuracy: #A67C00;
+  --color-inaccuracy-soft: #FBF6E2;
+  --color-best: #2563EB;
+  --color-best-soft: #EBF2FE;
+  --color-good: #2E7D4F;
+  --color-good-soft: #ECF6F0;
+  --color-book: #7A5C38;
+  --color-book-soft: #F5EFE6;
+
+  /* Chessboard Palette (Classic Tournament Wood) */
+  --board-light: #F0D9B5;
+  --board-dark: #B58863;
+
+  /* Typography */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Layout & Radii */
+  --sidebar-width: 248px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* Subtle tactile shadows */
+  --shadow-paper: 0 1px 2px rgba(27, 25, 23, 0.05), 0 4px 12px rgba(27, 25, 23, 0.04);
+  --shadow-elevated: 0 8px 28px rgba(27, 25, 23, 0.12);
+
+  --transition-fast: 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
