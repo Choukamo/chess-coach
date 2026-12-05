@@ -7,6 +7,7 @@ import {
   addChatMessage,
   clearChatMessages,
   getCachedGameByUrl,
+  getSessionById,
   initDatabase,
   listChatMessages,
   listPuzzles,
@@ -14,6 +15,7 @@ import {
   recordPuzzleAttempt,
   resetDbForTests,
   saveAnalyzedGame,
+  saveSession,
   upsertPuzzles,
 } from '../db/database.js';
 import { parseOpeningName, parseTimeControl } from '../services/chesscom.js';
@@ -24,7 +26,11 @@ import {
 } from '../services/gemini.js';
 import { extractSequentialClocks, parsePgnGame } from '../services/pgnParser.js';
 import { extractPuzzlesFromGame } from '../services/puzzles.js';
-import { computeGamePhaseStats, computeSessionStats } from '../services/stats.js';
+import {
+  computeGamePhaseStats,
+  computeSessionComparison,
+  computeSessionStats,
+} from '../services/stats.js';
 import {
   analyzeMovesWithStockfish,
   classifyMove,
@@ -482,6 +488,277 @@ test('chat_messages persists and clears coach scope conversations in SQLite', as
 
   clearChatMessages('coach', 'choukamo');
   assert.equal(listChatMessages('coach', 'choukamo').length, 0);
+
+  resetDbForTests();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('computeSessionComparison calculates deltas, improvements, and persistent flaws', () => {
+  const makeStats = (overrides: {
+    avgAccuracy: number;
+    avgBlunders: number;
+    avgElo: number;
+    winRate: number;
+    openingAcc: number;
+    middlegameAcc: number;
+    impulsive: number;
+  }) => {
+    const base = computeSessionStats([]);
+    return {
+      ...base,
+      totalGames: 5,
+      winRate: overrides.winRate,
+      avgElo: overrides.avgElo,
+      avgAccuracy: overrides.avgAccuracy,
+      avgBlundersPerGame: overrides.avgBlunders,
+      avgMistakesPerGame: 1.2,
+      phaseStats: {
+        opening: { moves: 20, accuracy: overrides.openingAcc, inaccuracies: 1, mistakes: 1, blunders: 1 },
+        middlegame: { moves: 30, accuracy: overrides.middlegameAcc, inaccuracies: 2, mistakes: 2, blunders: 2 },
+        endgame: { moves: 10, accuracy: 82, inaccuracies: 0, mistakes: 0, blunders: 0 },
+      },
+      timeStats: {
+        ...base.timeStats,
+        impulsiveBlunders: overrides.impulsive,
+        zeitnotErrors: 0,
+      },
+    };
+  };
+
+  const prev = {
+    id: 'sess-1',
+    username: 'Choukamo',
+    createdAt: 1000,
+    gameCount: 5,
+    avgElo: 740,
+    stats: makeStats({
+      avgAccuracy: 71.0,
+      avgBlunders: 2.2,
+      avgElo: 740,
+      winRate: 40,
+      openingAcc: 74,
+      middlegameAcc: 68,
+      impulsive: 3,
+    }),
+    report: {
+      summary: 'Beaucoup de gaffes rapides.',
+      strengths: [],
+      recurringWeaknesses: [
+        {
+          title: 'Pièces laissées en prise',
+          severity: 'high',
+          frequency: '4 fois',
+          explanation: 'Oubli de défense.',
+          actionableTip: 'Regarde les menaces.',
+          exampleRefs: [],
+        },
+      ],
+      phaseAnalysis: { opening: '', middlegame: '', endgame: '' },
+      timeManagementFeedback: '',
+      openingRecommendations: [],
+      trainingPlan: [],
+      keyMomentExplanations: {},
+      generatedAt: 1000,
+      modelUsed: 'gemini-3.5-flash-lite',
+      coachingStyle: 'pedagogue' as const,
+    },
+    gameIds: ['g1', 'g2', 'g3', 'g4', 'g5'],
+  };
+
+  const curStats = makeStats({
+    avgAccuracy: 79.5,
+    avgBlunders: 1.0,
+    avgElo: 775,
+    winRate: 60,
+    openingAcc: 81,
+    middlegameAcc: 69,
+    impulsive: 3,
+  });
+
+  const cmp = computeSessionComparison(
+    { stats: curStats, avgElo: 775, gameIds: ['g4', 'g6', 'g7', 'g8', 'g9'] },
+    prev
+  );
+
+  assert.equal(cmp.newGamesCount, 4);
+  assert.equal(cmp.deltas.accuracy, 8.5);
+  assert.equal(cmp.deltas.blundersPerGame, -1.2);
+  assert.equal(cmp.deltas.elo, 35);
+  assert.equal(cmp.deltas.openingAccuracy, 7);
+  assert.deepEqual(cmp.previousWeaknessTitles, ['Pièces laissées en prise']);
+  assert.ok(cmp.autoImproved.some((t) => t.includes('Précision en hausse')));
+  assert.ok(cmp.autoImproved.some((t) => t.includes('Moins de gaffes')));
+  assert.ok(cmp.autoImproved.some((t) => t.includes('Elo en hausse')));
+  assert.ok(cmp.autoStillPresent.some((t) => t.includes('trop vite')));
+  assert.ok(cmp.autoStillPresent.some((t) => t.includes('Milieu de jeu encore fragile')));
+});
+
+test('SQLite attaches comparison to later sessions and includes evolution in buildCoachProfileContext', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chess-coach-longitudinal-'));
+  const dbPath = path.join(tmpDir, 'longitudinal.sqlite');
+  resetDbForTests();
+  await initDatabase(dbPath);
+
+  const makeGame = (id: string, acc: number, blunders: number, elo: number, endTime: number): AnalyzedGameDetail => ({
+    id,
+    url: `https://www.chess.com/game/live/${id}`,
+    endTime,
+    timeControl: '10 min',
+    timeClass: 'rapid',
+    baseSeconds: 600,
+    incrementSeconds: 0,
+    rated: true,
+    eco: 'C20',
+    openingName: 'King Pawn Game',
+    whiteUsername: 'Choukamo',
+    blackUsername: 'Rival',
+    whiteElo: elo,
+    blackElo: elo,
+    playerColor: 'w',
+    playerElo: elo,
+    opponentUsername: 'Rival',
+    opponentElo: elo,
+    playerOutcome: acc > 80 ? 'win' : 'loss',
+    resultText: acc > 80 ? '1-0' : '0-1',
+    termination: 'Checkmate',
+    totalPlies: 20,
+    playerAccuracy: acc,
+    chessComAccuracy: null,
+    blunders,
+    mistakes: 1,
+    inaccuracies: 0,
+    missedWins: 0,
+    avgTimeSpent: 5,
+    zeitnotBlunders: 0,
+    impulsiveBlunders: 0,
+    analysisDepth: 10,
+    phaseStats: {
+      opening: { moves: 5, accuracy: acc, inaccuracies: 0, mistakes: 0, blunders: 0 },
+      middlegame: { moves: 5, accuracy: acc, inaccuracies: 0, mistakes: 1, blunders },
+      endgame: { moves: 0, accuracy: null, inaccuracies: 0, mistakes: 0, blunders: 0 },
+    },
+    analyzedAt: endTime * 1000,
+    pgn: '',
+    moves: [],
+    explanations: {},
+  });
+
+  const g1 = makeGame('lg1', 68, 3, 730, 1796000100);
+  const g2 = makeGame('lg2', 84, 1, 765, 1796000200);
+  saveAnalyzedGame(g1);
+  saveAnalyzedGame(g2);
+
+  const stats1 = computeSessionStats([g1]);
+  const stats2 = computeSessionStats([g2]);
+
+  const filters = {
+    username: 'Choukamo',
+    count: 1,
+    timePreset: '5_and_10' as const,
+    color: 'all' as const,
+    resultFilter: 'all' as const,
+    ratedOnly: false,
+    depth: 10,
+  };
+
+  saveSession({
+    id: 'sess-old',
+    username: 'Choukamo',
+    createdAt: 1000,
+    filters,
+    gameIds: [g1.id],
+    depth: 10,
+    avgElo: 730,
+    stats: stats1,
+    report: {
+      summary: 'Trop de gaffes au milieu.',
+      strengths: [],
+      recurringWeaknesses: [
+        {
+          title: 'Gaffes tactiques',
+          severity: 'high',
+          frequency: '3 fois',
+          explanation: 'Pièces non protégées.',
+          actionableTip: 'Vérifie tes pièces.',
+          exampleRefs: [],
+        },
+      ],
+      phaseAnalysis: { opening: '', middlegame: '', endgame: '' },
+      timeManagementFeedback: '',
+      openingRecommendations: [],
+      trainingPlan: [],
+      keyMomentExplanations: {},
+      generatedAt: 1000,
+      modelUsed: 'gemini-3.5-flash-lite',
+      coachingStyle: 'pedagogue',
+    },
+    geminiModel: 'gemini-3.5-flash-lite',
+    status: 'completed',
+    errorMessage: null,
+  });
+
+  saveSession({
+    id: 'sess-new',
+    username: 'Choukamo',
+    createdAt: 2000,
+    filters,
+    gameIds: [g2.id],
+    depth: 10,
+    avgElo: 765,
+    stats: stats2,
+    report: null,
+    geminiModel: null,
+    status: 'partial_no_ai',
+    errorMessage: null,
+  });
+
+  const s1Detail = getSessionById('sess-old');
+  const s2Detail = getSessionById('sess-new');
+  assert.ok(s1Detail);
+  assert.ok(s2Detail);
+  assert.equal(s1Detail.comparison, null);
+  assert.ok(s2Detail.comparison);
+  assert.equal(s2Detail.comparison.previousSessionId, 'sess-old');
+  assert.equal(s2Detail.comparison.newGamesCount, 1);
+  assert.equal(s2Detail.comparison.deltas.accuracy, 16);
+  assert.equal(s2Detail.comparison.deltas.blundersPerGame, -2);
+  assert.ok(s2Detail.comparison.autoImproved.some((x) => x.includes('Précision en hausse')));
+
+  const ctx = buildCoachProfileContext({
+    username: 'Choukamo',
+    games: [g2, g1],
+    stats: stats2,
+    latestReport: s1Detail.report,
+    puzzles: [],
+    notationStyle: 'plain_french',
+    recentSessions: [
+      {
+        id: 'sess-new',
+        username: 'Choukamo',
+        createdAt: 2000,
+        gameCount: 1,
+        avgElo: 765,
+        stats: stats2,
+        report: null,
+        gameIds: [g2.id],
+      },
+      {
+        id: 'sess-old',
+        username: 'Choukamo',
+        createdAt: 1000,
+        gameCount: 1,
+        avgElo: 730,
+        stats: stats1,
+        report: s1Detail.report,
+        gameIds: [g1.id],
+      },
+    ],
+    latestComparison: s2Detail.comparison,
+  });
+
+  assert.ok(ctx.contextText.includes("ÉVOLUTION SUR TES DERNIÈRES ANALYSES"));
+  assert.ok(ctx.contextText.includes('Gaffes tactiques'));
+  assert.ok(ctx.contextText.includes('+16%'));
 
   resetDbForTests();
   fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -10,9 +10,12 @@ import type {
   GeminiModelId,
   NotationStyle,
   PuzzleItem,
+  SessionComparison,
+  SessionProgressFeedback,
   SessionStats,
 } from '../../shared/types.js';
 import { getStoredPreferences } from '../db/database.js';
+import type { PreviousSessionSnapshot } from './stats.js';
 
 const FALLBACK_MODELS: GeminiModelId[] = [
   'gemini-3.5-flash-lite',
@@ -236,6 +239,8 @@ export async function generateSessionReport(params: {
   username: string;
   stats: SessionStats;
   games: AnalyzedGameDetail[];
+  previousSessions?: PreviousSessionSnapshot[];
+  comparison?: SessionComparison | null;
 }): Promise<{ report: CoachingReport; modelUsed: string }> {
   const cfg = resolveGeminiConfig();
   if (!cfg.apiKey) {
@@ -251,7 +256,8 @@ export async function generateSessionReport(params: {
     params.stats.avgElo
   );
 
-  const compactPayload = {
+  const hasHistory = Boolean(params.previousSessions && params.previousSessions.length > 0);
+  const compactPayload: Record<string, unknown> = {
     joueur: params.username,
     eloMoyen: params.stats.avgElo,
     bilanParties: {
@@ -282,6 +288,54 @@ export async function generateSessionReport(params: {
       gaffeImpulsive: m.isImpulsiveBlunder,
     })),
   };
+
+  if (hasHistory && params.previousSessions) {
+    compactPayload.historiquePrecedent = {
+      sessionsPrecedentes: params.previousSessions.slice(0, 3).map((s) => ({
+        date: new Date(s.createdAt).toLocaleDateString('fr-FR', {
+          day: '2-digit',
+          month: 'short',
+        }),
+        nbParties: s.gameCount,
+        eloMoyen: s.avgElo,
+        precisionMoyenne: s.stats.avgAccuracy,
+        gaffesParPartie: s.stats.avgBlundersPerGame,
+        erreursParPartie: s.stats.avgMistakesPerGame,
+        precisionOuverture: s.stats.phaseStats.opening.accuracy,
+        precisionMilieu: s.stats.phaseStats.middlegame.accuracy,
+        precisionFinale: s.stats.phaseStats.endgame.accuracy,
+        gaffesImpulsives: s.stats.timeStats.impulsiveBlunders,
+        erreursTemps: s.stats.timeStats.zeitnotErrors,
+        defautsPrecedents: (s.report?.recurringWeaknesses ?? []).slice(0, 3).map((w) => ({
+          titre: w.title,
+          conseil: w.actionableTip,
+        })),
+        pointsFortsPrecedents: (s.report?.strengths ?? []).slice(0, 3),
+      })),
+      comparaisonAvecDerniereAnalyse: params.comparison
+        ? {
+            nouvellesParties: params.comparison.newGamesCount,
+            deltas: params.comparison.deltas,
+            ameliorationsConstatees: params.comparison.autoImproved,
+            problemesPersistants: params.comparison.autoStillPresent,
+          }
+        : null,
+    };
+  }
+
+  const progressSchemaSection = hasHistory
+    ? `,
+  "progressSinceLast": {
+    "headline": "1 à 2 phrases courtes comparant directement cette nouvelle série aux analyses précédentes (ex : 'Tu fais moins de gaffes qu’avant, mais tu joues encore trop vite en milieu de jeu.')",
+    "improved": ["1 à 3 points précis où tu t'es amélioré par rapport à avant (1 phrase courte chacun)"],
+    "stillToWorkOn": ["1 à 3 défauts d'avant qui sont encore présents (1 phrase courte chacun)"],
+    "newWatchouts": ["0 à 2 nouveaux points à surveiller s'il y en a, sinon []"]
+  }`
+    : '';
+
+  const historyConstraint = hasHistory
+    ? " Comme historiquePrecedent est fourni, compare honnêtement avec les analyses précédentes (si nouvellesParties vaut 0, précise clairement que ce sont les mêmes parties réanalysées sans inventer de progrès). N'utilise jamais de codes SAN (Nf3, Qd2…), uniquement des noms de pièces en français."
+    : '';
 
   const prompt = `Analyse ces ${params.stats.totalGames} parties de ${params.username} et réponds de manière TRÈS COURTE, SIMPLE ET DIRECTE au format JSON strict.
 
@@ -327,10 +381,10 @@ Schéma JSON exact attendu (respecte des phrases très courtes) :
   ],
   "keyMomentExplanations": {
     "GAME_ID:PLY": "2 phrases courtes max : ex 'Non, jouer Pion en c2 laisse ta Tour sans défense. Mieux valait Tour prend en f2.'"
-  }
+  }${progressSchemaSection}
 }
 
-Contraintes : maximum 3 éléments dans recurringWeaknesses et 3 dans trainingPlan. Utilise uniquement des couples (gameId, ply) présents dans momentsCritiques.`;
+Contraintes : maximum 3 éléments dans recurringWeaknesses et 3 dans trainingPlan. Utilise uniquement des couples (gameId, ply) présents dans momentsCritiques.${historyConstraint}`;
 
   try {
     const { text, modelUsed } = await generateWithModelFallback(ai, cfg.model, prompt, {
@@ -339,6 +393,31 @@ Contraintes : maximum 3 éléments dans recurringWeaknesses et 3 dans trainingPl
     });
 
     const parsed = JSON.parse(cleanJsonResponse(text)) as Partial<CoachingReport>;
+
+    const rawProgress = parsed.progressSinceLast;
+    const progressSinceLast: SessionProgressFeedback | null =
+      rawProgress &&
+      typeof rawProgress === 'object' &&
+      typeof rawProgress.headline === 'string'
+        ? {
+            headline: rawProgress.headline.trim(),
+            improved: Array.isArray(rawProgress.improved)
+              ? rawProgress.improved
+                  .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                  .slice(0, 3)
+              : [],
+            stillToWorkOn: Array.isArray(rawProgress.stillToWorkOn)
+              ? rawProgress.stillToWorkOn
+                  .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                  .slice(0, 3)
+              : [],
+            newWatchouts: Array.isArray(rawProgress.newWatchouts)
+              ? rawProgress.newWatchouts
+                  .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                  .slice(0, 2)
+              : [],
+          }
+        : null;
 
     const report: CoachingReport = {
       summary: parsed.summary ?? 'Bilan généré.',
@@ -360,6 +439,7 @@ Contraintes : maximum 3 éléments dans recurringWeaknesses et 3 dans trainingPl
         parsed.keyMomentExplanations && typeof parsed.keyMomentExplanations === 'object'
           ? parsed.keyMomentExplanations
           : {},
+      progressSinceLast,
       generatedAt: Date.now(),
       modelUsed,
       coachingStyle: cfg.coachingStyle,
@@ -467,6 +547,8 @@ export function buildCoachProfileContext(params: {
   latestReport?: CoachingReport | null;
   puzzles: PuzzleItem[];
   notationStyle: NotationStyle;
+  recentSessions?: PreviousSessionSnapshot[];
+  latestComparison?: SessionComparison | null;
 }): { contextText: string; playerElo: number } {
   if (params.games.length === 0) {
     return {
@@ -575,6 +657,47 @@ export function buildCoachProfileContext(params: {
     );
   }
 
+  if (params.recentSessions && params.recentSessions.length >= 2) {
+    const ordered = [...params.recentSessions.slice(0, 4)].reverse();
+    const timelineLines = ordered.map((s) => {
+      const date = new Date(s.createdAt).toLocaleDateString('fr-FR', {
+        day: '2-digit',
+        month: 'short',
+      });
+      const weaknesses = (s.report?.recurringWeaknesses ?? [])
+        .slice(0, 2)
+        .map((w) => w.title)
+        .join(', ');
+      return `- ${date} (${s.gameCount} parties) : Elo ${s.avgElo}, ${s.stats.avgAccuracy}% précision, ${s.stats.avgBlundersPerGame} gaffes/partie, ${s.stats.wins}V/${s.stats.draws}N/${s.stats.losses}D${
+        weaknesses ? ` | défauts : ${weaknesses}` : ''
+      }`;
+    });
+
+    let evolutionBlock = `ÉVOLUTION SUR TES DERNIÈRES ANALYSES (DU PLUS ANCIEN AU PLUS RÉCENT) :\n${timelineLines.join('\n')}`;
+
+    if (params.latestComparison) {
+      const cmp = params.latestComparison;
+      const fmtDelta = (v: number, suffix = '') => `${v > 0 ? '+' : ''}${v}${suffix}`;
+      evolutionBlock += `\nComparaison directe avec l'analyse précédente (${cmp.newGamesCount} nouvelle(s) partie(s)) : Précision ${fmtDelta(cmp.deltas.accuracy, '%')}, Gaffes/partie ${fmtDelta(cmp.deltas.blundersPerGame)}, Elo ${fmtDelta(cmp.deltas.elo)}`;
+
+      const improvedItems = params.latestReport?.progressSinceLast?.improved?.length
+        ? params.latestReport.progressSinceLast.improved
+        : cmp.autoImproved;
+      const stillItems = params.latestReport?.progressSinceLast?.stillToWorkOn?.length
+        ? params.latestReport.progressSinceLast.stillToWorkOn
+        : cmp.autoStillPresent;
+
+      if (improvedItems.length > 0) {
+        evolutionBlock += `\nAméliorations repérées : ${improvedItems.join(' ; ')}`;
+      }
+      if (stillItems.length > 0) {
+        evolutionBlock += `\nPoints encore à corriger : ${stillItems.join(' ; ')}`;
+      }
+    }
+
+    parts.push(evolutionBlock);
+  }
+
   return { contextText: parts.join('\n\n'), playerElo };
 }
 
@@ -656,7 +779,7 @@ ${
 
   const answerInstruction =
     params.scopeType === 'coach'
-      ? 'Réponds en français de façon claire, concrète et personnalisée en te basant sur les dernières parties et la manière de jouer du joueur ci-dessus. Donne des conseils et astuces précis pour corriger ses problèmes (maximum 4 à 5 phrases courtes ou 3 puces très courtes), sans jargon compliqué et sans inventer de statistiques qui contredisent les données ci-dessus.'
+      ? "Réponds en français de façon claire, concrète et personnalisée en te basant sur les dernières parties et la manière de jouer du joueur ci-dessus. Donne des conseils et astuces précis pour corriger ses problèmes (maximum 4 à 5 phrases courtes ou 3 puces très courtes), sans jargon compliqué et sans inventer de statistiques qui contredisent les données ci-dessus. Si plusieurs analyses existent dans l'historique, n'hésite pas à mentionner concrètement ce qui s'est amélioré et ce qui reste à corriger par rapport à avant."
       : 'Réponds en français en 2 à 3 phrases courtes maximum, très simples pour un débutant (sans jargon technique et sans inventer de coups qui contredisent les données ci-dessus).';
 
   const fullPrompt = `${contextBlock}

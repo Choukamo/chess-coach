@@ -1,11 +1,13 @@
 import type {
   AnalyzedGameDetail,
   AnalyzedMove,
+  CoachingReport,
   CriticalMomentRef,
   GamePhase,
   GamePhaseStats,
   OpeningStat,
   PhaseBreakdown,
+  SessionComparison,
   SessionStats,
 } from '../../shared/types.js';
 
@@ -277,5 +279,171 @@ export function computeSessionStats(games: AnalyzedGameDetail[]): SessionStats {
     },
     openings,
     criticalMoments: momentCandidates.slice(0, 18),
+  };
+}
+
+export interface PreviousSessionSnapshot {
+  id: string;
+  username: string;
+  createdAt: number;
+  gameCount: number;
+  avgElo: number;
+  stats: SessionStats;
+  report: CoachingReport | null;
+  gameIds: string[];
+}
+
+export function computeSessionComparison(
+  current: { stats: SessionStats; avgElo: number; gameIds: string[] },
+  previous: PreviousSessionSnapshot
+): SessionComparison {
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const diffNullable = (a: number | null, b: number | null) =>
+    a !== null && b !== null ? round1(a - b) : null;
+
+  const prevSet = new Set(previous.gameIds);
+  const newGamesCount = current.gameIds.filter((id) => !prevSet.has(id)).length;
+
+  const prevImpRate =
+    previous.stats.totalGames > 0
+      ? previous.stats.timeStats.impulsiveBlunders / previous.stats.totalGames
+      : 0;
+  const curImpRate =
+    current.stats.totalGames > 0
+      ? current.stats.timeStats.impulsiveBlunders / current.stats.totalGames
+      : 0;
+  const prevZeitRate =
+    previous.stats.totalGames > 0
+      ? previous.stats.timeStats.zeitnotErrors / previous.stats.totalGames
+      : 0;
+  const curZeitRate =
+    current.stats.totalGames > 0
+      ? current.stats.timeStats.zeitnotErrors / current.stats.totalGames
+      : 0;
+
+  const deltas: SessionComparison['deltas'] = {
+    accuracy: round1(current.stats.avgAccuracy - previous.stats.avgAccuracy),
+    blundersPerGame: round1(
+      current.stats.avgBlundersPerGame - previous.stats.avgBlundersPerGame
+    ),
+    mistakesPerGame: round1(
+      current.stats.avgMistakesPerGame - previous.stats.avgMistakesPerGame
+    ),
+    winRate: Math.round(current.stats.winRate - previous.stats.winRate),
+    elo: Math.round(current.avgElo - previous.avgElo),
+    openingAccuracy: diffNullable(
+      current.stats.phaseStats.opening.accuracy,
+      previous.stats.phaseStats.opening.accuracy
+    ),
+    middlegameAccuracy: diffNullable(
+      current.stats.phaseStats.middlegame.accuracy,
+      previous.stats.phaseStats.middlegame.accuracy
+    ),
+    endgameAccuracy: diffNullable(
+      current.stats.phaseStats.endgame.accuracy,
+      previous.stats.phaseStats.endgame.accuracy
+    ),
+    impulsiveBlundersPerGame: round1(curImpRate - prevImpRate),
+    zeitnotErrorsPerGame: round1(curZeitRate - prevZeitRate),
+  };
+
+  const autoImproved: string[] = [];
+  if (deltas.accuracy >= 2) {
+    autoImproved.push(
+      `Précision en hausse : ${previous.stats.avgAccuracy}% → ${current.stats.avgAccuracy}% (+${deltas.accuracy}%)`
+    );
+  }
+  if (deltas.blundersPerGame <= -0.3) {
+    autoImproved.push(
+      `Moins de gaffes par partie : ${previous.stats.avgBlundersPerGame} → ${current.stats.avgBlundersPerGame}`
+    );
+  }
+  if (deltas.openingAccuracy !== null && deltas.openingAccuracy >= 3) {
+    autoImproved.push(
+      `Meilleur début de partie : ${previous.stats.phaseStats.opening.accuracy}% → ${current.stats.phaseStats.opening.accuracy}%`
+    );
+  }
+  if (deltas.middlegameAccuracy !== null && deltas.middlegameAccuracy >= 3) {
+    autoImproved.push(
+      `Milieu de jeu plus solide : ${previous.stats.phaseStats.middlegame.accuracy}% → ${current.stats.phaseStats.middlegame.accuracy}%`
+    );
+  }
+  if (deltas.endgameAccuracy !== null && deltas.endgameAccuracy >= 3) {
+    autoImproved.push(
+      `Fins de partie mieux jouées : ${previous.stats.phaseStats.endgame.accuracy}% → ${current.stats.phaseStats.endgame.accuracy}%`
+    );
+  }
+  if (prevImpRate >= 0.4 && curImpRate <= prevImpRate - 0.3) {
+    autoImproved.push('Moins de gaffes jouées trop vite (< 4s)');
+  }
+  if (deltas.elo >= 15) {
+    autoImproved.push(
+      `Elo en hausse : ${previous.avgElo} → ${current.avgElo} (+${deltas.elo})`
+    );
+  }
+
+  const autoStillPresent: string[] = [];
+  if (current.stats.avgBlundersPerGame >= 1.0 && deltas.blundersPerGame > -0.3) {
+    if (deltas.blundersPerGame >= 0.3) {
+      autoStillPresent.push(
+        `Plus de gaffes qu’avant : ${previous.stats.avgBlundersPerGame} → ${current.stats.avgBlundersPerGame} / partie`
+      );
+    } else {
+      autoStillPresent.push(
+        `Toujours autant de gaffes (${current.stats.avgBlundersPerGame} / partie)`
+      );
+    }
+  }
+  if (deltas.accuracy <= -2) {
+    autoStillPresent.push(
+      `Précision en baisse : ${previous.stats.avgAccuracy}% → ${current.stats.avgAccuracy}% (${deltas.accuracy}%)`
+    );
+  }
+  if (curImpRate >= 0.4 && prevImpRate >= 0.4) {
+    autoStillPresent.push(
+      `Tu joues encore trop vite sur des coups critiques (${current.stats.timeStats.impulsiveBlunders} gaffes en < 4s)`
+    );
+  }
+  if (
+    current.stats.phaseStats.opening.accuracy !== null &&
+    current.stats.phaseStats.opening.accuracy < 75 &&
+    (deltas.openingAccuracy === null || deltas.openingAccuracy < 3)
+  ) {
+    autoStillPresent.push(
+      `Début de partie encore fragile (${current.stats.phaseStats.opening.accuracy}% de précision)`
+    );
+  }
+  if (
+    current.stats.phaseStats.middlegame.accuracy !== null &&
+    current.stats.phaseStats.middlegame.accuracy < 72 &&
+    (deltas.middlegameAccuracy === null || deltas.middlegameAccuracy < 3)
+  ) {
+    autoStillPresent.push(
+      `Milieu de jeu encore fragile (${current.stats.phaseStats.middlegame.accuracy}% de précision)`
+    );
+  }
+  if (
+    current.stats.timeStats.zeitnotErrors > 0 &&
+    previous.stats.timeStats.zeitnotErrors > 0
+  ) {
+    autoStillPresent.push(
+      `Toujours des erreurs en manque de temps (${current.stats.timeStats.zeitnotErrors})`
+    );
+  }
+
+  const previousWeaknessTitles = (previous.report?.recurringWeaknesses ?? [])
+    .slice(0, 3)
+    .map((w) => w.title);
+
+  return {
+    previousSessionId: previous.id,
+    previousCreatedAt: previous.createdAt,
+    previousGameCount: previous.gameCount,
+    previousAvgElo: previous.avgElo,
+    newGamesCount,
+    deltas,
+    previousWeaknessTitles,
+    autoImproved: autoImproved.slice(0, 4),
+    autoStillPresent: autoStillPresent.slice(0, 4),
   };
 }

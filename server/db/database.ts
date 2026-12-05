@@ -18,6 +18,10 @@ import type {
   SessionSummary,
   AnalysisFilters,
 } from '../../shared/types.js';
+import {
+  computeSessionComparison,
+  type PreviousSessionSnapshot,
+} from '../services/stats.js';
 
 let dbInstance: Database | null = null;
 let dbFilePath = '';
@@ -620,6 +624,53 @@ export function listSessions(): SessionSummary[] {
   });
 }
 
+export function getPreviousSessionsForUser(
+  username: string,
+  options?: { excludeSessionId?: string; beforeCreatedAt?: number; limit?: number }
+): PreviousSessionSnapshot[] {
+  const clean = username.trim();
+  const limit = options?.limit ?? 3;
+  const conditions: string[] = [];
+  const params: SqlValue[] = [];
+
+  if (clean && clean.toLowerCase() !== 'general') {
+    conditions.push('LOWER(username) = LOWER(?)');
+    params.push(clean);
+  }
+  if (options?.excludeSessionId) {
+    conditions.push('id != ?');
+    params.push(options.excludeSessionId);
+  }
+  if (typeof options?.beforeCreatedAt === 'number') {
+    conditions.push('created_at < ?');
+    params.push(options.beforeCreatedAt);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const rows = queryAll(
+    `SELECT * FROM sessions ${where} ORDER BY created_at DESC LIMIT ?`,
+    [...params, limit]
+  );
+
+  return rows.map((row) => {
+    const id = String(row.id);
+    const sgRows = queryAll(
+      'SELECT game_id FROM session_games WHERE session_id = ? ORDER BY position_order ASC',
+      [id]
+    );
+    return {
+      id,
+      username: String(row.username),
+      createdAt: Number(row.created_at),
+      gameCount: Number(row.game_count),
+      avgElo: Number(row.avg_elo),
+      stats: JSON.parse(String(row.stats_json)) as SessionStats,
+      report: row.report_json ? (JSON.parse(String(row.report_json)) as CoachingReport) : null,
+      gameIds: sgRows.map((sg) => String(sg.game_id)),
+    };
+  });
+}
+
 export function getSessionById(sessionId: string): SessionDetail | null {
   const row = queryOne('SELECT * FROM sessions WHERE id = ?', [sessionId]);
   if (!row) return null;
@@ -632,20 +683,37 @@ export function getSessionById(sessionId: string): SessionDetail | null {
     [sessionId]
   );
 
+  const username = String(row.username);
+  const createdAt = Number(row.created_at);
+  const avgElo = Number(row.avg_elo);
+  const stats = JSON.parse(String(row.stats_json)) as SessionStats;
+  const games = gameRows.map(rowToGameSummary);
+  const gameIds = games.map((g) => g.id);
+
+  const prev = getPreviousSessionsForUser(username, {
+    excludeSessionId: sessionId,
+    beforeCreatedAt: createdAt,
+    limit: 1,
+  })[0];
+  const comparison = prev
+    ? computeSessionComparison({ stats, avgElo, gameIds }, prev)
+    : null;
+
   return {
     id: String(row.id),
-    username: String(row.username),
-    createdAt: Number(row.created_at),
+    username,
+    createdAt,
     filters: JSON.parse(String(row.filters_json)),
     gameCount: Number(row.game_count),
     depth: Number(row.depth),
-    avgElo: Number(row.avg_elo),
-    stats: JSON.parse(String(row.stats_json)),
+    avgElo,
+    stats,
     report: row.report_json ? JSON.parse(String(row.report_json)) : null,
+    comparison,
     geminiModel: row.gemini_model ? String(row.gemini_model) : null,
     status: row.status as SessionDetail['status'],
     errorMessage: row.error_message ? String(row.error_message) : null,
-    games: gameRows.map(rowToGameSummary),
+    games,
   };
 }
 

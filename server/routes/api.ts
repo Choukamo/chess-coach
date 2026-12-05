@@ -9,6 +9,7 @@ import {
   getGameById,
   getLatestSessionReport,
   getMoveExplanationsForGame,
+  getPreviousSessionsForUser,
   getProgressionData,
   getPuzzleById,
   getSessionById,
@@ -37,7 +38,7 @@ import {
   generateSessionReport,
   resolveGeminiConfig,
 } from '../services/gemini.js';
-import { computeSessionStats } from '../services/stats.js';
+import { computeSessionComparison, computeSessionStats } from '../services/stats.js';
 
 function parseChatScopeType(raw: unknown): ChatScopeType {
   if (raw === 'session' || raw === 'coach') return raw;
@@ -253,10 +254,28 @@ apiRouter.post('/sessions/:id/regenerate-report', async (req: Request, res: Resp
       .map((g) => getGameById(g.id))
       .filter((g): g is NonNullable<typeof g> => g !== null);
 
+    const previousSessions = getPreviousSessionsForUser(session.username, {
+      excludeSessionId: session.id,
+      beforeCreatedAt: session.createdAt,
+      limit: 3,
+    });
+    const comparison = previousSessions[0]
+      ? computeSessionComparison(
+          {
+            stats: session.stats,
+            avgElo: session.avgElo,
+            gameIds: session.games.map((g) => g.id),
+          },
+          previousSessions[0]
+        )
+      : null;
+
     const { report, modelUsed } = await generateSessionReport({
       username: session.username,
       stats: session.stats,
       games: detailedGames,
+      previousSessions,
+      comparison,
     });
 
     updateSessionReport(sessionId, report, modelUsed);
@@ -414,6 +433,18 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
         scopeId.toLowerCase() === 'general'
           ? prefs.defaultUsername || latest?.username || undefined
           : scopeId;
+      const recentSessions = getPreviousSessionsForUser(targetUser ?? '', { limit: 4 });
+      const latestComparison =
+        recentSessions.length >= 2
+          ? computeSessionComparison(
+              {
+                stats: recentSessions[0].stats,
+                avgElo: recentSessions[0].avgElo,
+                gameIds: recentSessions[0].gameIds,
+              },
+              recentSessions[1]
+            )
+          : null;
       const profileCtx = buildCoachProfileContext({
         username: targetUser,
         games: recentGames,
@@ -421,6 +452,8 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
         latestReport: latest?.report ?? null,
         puzzles,
         notationStyle: prefs.notationStyle,
+        recentSessions,
+        latestComparison,
       });
       coachProfileContext = profileCtx.contextText;
       playerElo = profileCtx.playerElo;

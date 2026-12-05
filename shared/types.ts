@@ -245,6 +245,36 @@ export interface TrainingAction {
   frequency: string;
 }
 
+export interface SessionProgressFeedback {
+  headline: string;
+  improved: string[];
+  stillToWorkOn: string[];
+  newWatchouts: string[];
+}
+
+export interface SessionComparison {
+  previousSessionId: string;
+  previousCreatedAt: number;
+  previousGameCount: number;
+  previousAvgElo: number;
+  newGamesCount: number;
+  deltas: {
+    accuracy: number;
+    blundersPerGame: number;
+    mistakesPerGame: number;
+    winRate: number;
+    elo: number;
+    openingAccuracy: number | null;
+    middlegameAccuracy: number | null;
+    endgameAccuracy: number | null;
+    impulsiveBlundersPerGame: number;
+    zeitnotErrorsPerGame: number;
+  };
+  previousWeaknessTitles: string[];
+  autoImproved: string[];
+  autoStillPresent: string[];
+}
+
 export interface CoachingReport {
   summary: string;
   strengths: string[];
@@ -263,6 +293,7 @@ export interface CoachingReport {
   trainingPlan: TrainingAction[];
   /** Keyed by `${gameId}:${ply}` */
   keyMomentExplanations: Record<string, string>;
+  progressSinceLast?: SessionProgressFeedback | null;
   generatedAt: number;
   modelUsed: string;
   coachingStyle: CoachingStyle;
@@ -297,6 +328,7 @@ export interface SessionDetail {
   avgElo: number;
   stats: SessionStats;
   report: CoachingReport | null;
+  comparison?: SessionComparison | null;
   geminiModel: string | null;
   status: 'completed' | 'partial_no_ai' | 'failed';
   errorMessage: string | null;

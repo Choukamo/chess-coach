@@ -6,6 +6,7 @@ import type {
 } from '../../shared/types.js';
 import {
   getCachedGameByUrl,
+  getPreviousSessionsForUser,
   saveAnalyzedGame,
   saveSession,
   upsertPuzzles,
@@ -14,7 +15,11 @@ import { fetchFilteredGames, parseTimeControl } from './chesscom.js';
 import { generateSessionReport, resolveGeminiConfig } from './gemini.js';
 import { parsePgnGame } from './pgnParser.js';
 import { extractPuzzlesFromGame } from './puzzles.js';
-import { computeGamePhaseStats, computeSessionStats } from './stats.js';
+import {
+  computeGamePhaseStats,
+  computeSessionComparison,
+  computeSessionStats,
+} from './stats.js';
 import { analyzeMovesWithStockfish } from './stockfish.js';
 
 type JobListener = (state: AnalysisJobState) => void;
@@ -247,10 +252,19 @@ async function runAnalysisPipeline(jobId: string, filters: AnalysisFilters): Pro
       });
 
       try {
+        const previousSessions = getPreviousSessionsForUser(cleanUsername, { limit: 3 });
+        const comparison = previousSessions[0]
+          ? computeSessionComparison(
+              { stats, avgElo: stats.avgElo, gameIds: analyzedGames.map((g) => g.id) },
+              previousSessions[0]
+            )
+          : null;
         const res = await generateSessionReport({
           username: cleanUsername,
           stats,
           games: analyzedGames,
+          previousSessions,
+          comparison,
         });
         report = res.report;
         modelUsed = res.modelUsed;

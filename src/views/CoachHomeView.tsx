@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Plus,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  Target,
+  TrendingUp,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -205,12 +208,21 @@ export function CoachHomeView({
         contextLabel="tes dernières parties et ta façon de jouer"
         placeholder="Pose ta question au Coach (ex : comment éviter de perdre mes pièces ?)…"
         costNote="1 requête IA par message"
-        suggestions={[
-          'Comment corriger mon plus gros défaut ?',
-          'Quelles astuces simples pour mes prochaines parties ?',
-          'Pourquoi je perds dans mes dernières parties ?',
-          'Comment mieux jouer mes ouvertures ?',
-        ]}
+        suggestions={
+          activeSession?.comparison
+            ? [
+                'Sur quoi je me suis amélioré depuis avant ?',
+                'Quelles erreurs je fais encore comme avant ?',
+                'Quelles astuces simples pour mes prochaines parties ?',
+                'Comment mieux jouer mes ouvertures ?',
+              ]
+            : [
+                'Comment corriger mon plus gros défaut ?',
+                'Quelles astuces simples pour mes prochaines parties ?',
+                'Pourquoi je perds dans mes dernières parties ?',
+                'Comment mieux jouer mes ouvertures ?',
+              ]
+        }
         hasGeminiKey={Boolean(settings?.hasGeminiKey)}
         onOpenSettings={onOpenSettings}
       />
@@ -559,7 +571,7 @@ export function CoachHomeView({
   // ==========================================
   // Vue 2 : Bilan du Coach (simple, visuel, guidé)
   // ==========================================
-  const { stats, report } = activeSession;
+  const { stats, report, comparison } = activeSession;
   const totalReviewableErrors = stats.criticalMoments.length;
 
   const phaseChartData = [
@@ -713,6 +725,18 @@ export function CoachHomeView({
           <div className="kpi-sub">
             Blancs {stats.colorStats.white.avgAccuracy ?? '—'}% · Noirs{' '}
             {stats.colorStats.black.avgAccuracy ?? '—'}%
+            {comparison && comparison.deltas.accuracy !== 0 && (
+              <div
+                style={{
+                  marginTop: 4,
+                  fontWeight: 700,
+                  color: comparison.deltas.accuracy > 0 ? '#a6db6c' : '#ff9d8f',
+                }}
+              >
+                {comparison.deltas.accuracy > 0 ? '+' : ''}
+                {comparison.deltas.accuracy}% vs avant
+              </div>
+            )}
           </div>
         </div>
         <div className="kpi-box">
@@ -720,7 +744,16 @@ export function CoachHomeView({
           <div className="kpi-value">
             {stats.wins}V · {stats.draws}N · {stats.losses}D
           </div>
-          <div className="kpi-sub">{stats.winRate}% de victoires</div>
+          <div className="kpi-sub">
+            {stats.winRate}% de victoires
+            {comparison && comparison.deltas.elo !== 0 && (
+              <span>
+                {' '}
+                · Elo {comparison.deltas.elo > 0 ? '+' : ''}
+                {comparison.deltas.elo}
+              </span>
+            )}
+          </div>
         </div>
         <div className="kpi-box">
           <div className="kpi-label">Erreurs à revoir</div>
@@ -729,9 +762,166 @@ export function CoachHomeView({
           </div>
           <div className="kpi-sub">
             {stats.avgBlundersPerGame} gaffe{stats.avgBlundersPerGame > 1 ? 's' : ''} / partie en moyenne
+            {comparison && comparison.deltas.blundersPerGame !== 0 && (
+              <div
+                style={{
+                  marginTop: 4,
+                  fontWeight: 700,
+                  color: comparison.deltas.blundersPerGame < 0 ? '#a6db6c' : '#ff9d8f',
+                }}
+              >
+                {comparison.deltas.blundersPerGame > 0 ? '+' : ''}
+                {comparison.deltas.blundersPerGame} / partie vs avant
+              </div>
+            )}
           </div>
         </div>
       </section>
+
+      {/* Évolution par rapport à l'analyse précédente */}
+      {comparison && (() => {
+        const prevDate = new Date(comparison.previousCreatedAt).toLocaleDateString('fr-FR', {
+          day: '2-digit',
+          month: 'short',
+        });
+        const improvedList = report?.progressSinceLast?.improved?.length
+          ? report.progressSinceLast.improved
+          : comparison.autoImproved;
+        const stillList = report?.progressSinceLast?.stillToWorkOn?.length
+          ? report.progressSinceLast.stillToWorkOn
+          : comparison.autoStillPresent;
+
+        return (
+          <section className="chess-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="section-header" style={{ marginBottom: 0 }}>
+              <div>
+                <div className="section-kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <TrendingUp size={15} />
+                  <span>Suivi de ta progression</span>
+                </div>
+                <h2 style={{ marginTop: 2 }}>Évolution depuis ta dernière analyse</h2>
+              </div>
+              <span className="badge badge-neutral">
+                vs analyse du {prevDate} ({comparison.previousGameCount} partie
+                {comparison.previousGameCount > 1 ? 's' : ''})
+                {comparison.newGamesCount === 0 ? ' · mêmes parties' : ''}
+              </span>
+            </div>
+
+            {report?.progressSinceLast?.headline && (
+              <p style={{ margin: 0, fontSize: '0.94rem', color: 'var(--ink-primary)' }}>
+                {report.progressSinceLast.headline}
+              </p>
+            )}
+
+            <div className="grid-2">
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-elevated)',
+                  borderLeft: '3px solid #81B64C',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontWeight: 700,
+                    color: '#a6db6c',
+                    marginBottom: 8,
+                  }}
+                >
+                  <CheckCircle2 size={16} />
+                  <span>Ce qui s’est amélioré</span>
+                </div>
+                {improvedList.length > 0 ? (
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: 18,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      fontSize: '0.88rem',
+                      color: 'var(--ink-primary)',
+                    }}
+                  >
+                    {improvedList.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
+                    Niveau globalement stable par rapport à la dernière analyse.
+                  </p>
+                )}
+              </div>
+
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-elevated)',
+                  borderLeft: '3px solid #FFA459',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontWeight: 700,
+                    color: '#ffd3ad',
+                    marginBottom: 8,
+                  }}
+                >
+                  <Target size={16} />
+                  <span>Encore à corriger</span>
+                </div>
+                {stillList.length > 0 ? (
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: 18,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      fontSize: '0.88rem',
+                      color: 'var(--ink-primary)',
+                    }}
+                  >
+                    {stillList.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
+                    Aucun point de régression majeur détecté sur ces parties.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {report?.progressSinceLast?.newWatchouts &&
+              report.progressSinceLast.newWatchouts.length > 0 && (
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'rgba(255, 164, 89, 0.12)',
+                    color: '#ffd3ad',
+                    fontSize: '0.86rem',
+                  }}
+                >
+                  <strong>Nouveau point à surveiller : </strong>
+                  {report.progressSinceLast.newWatchouts.join(' · ')}
+                </div>
+              )}
+          </section>
+        );
+      })()}
 
       {/* Discussion directe avec le Coach sur tes parties et ton style */}
       {mainCoachChatCard}
