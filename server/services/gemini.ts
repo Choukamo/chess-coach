@@ -106,7 +106,52 @@ export function sanToFrenchNotation(san: string): string {
   });
 }
 
+const PIECE_NAMES_FR: Record<string, string> = {
+  K: 'Roi',
+  Q: 'Dame',
+  R: 'Tour',
+  B: 'Fou',
+  N: 'Cavalier',
+};
+
+export function sanToPlainFrench(san: string): string {
+  if (!san) return san;
+  const clean = san.trim();
+  const suffixChar = clean.endsWith('#') ? '#' : clean.endsWith('+') ? '+' : '';
+  const suffixText =
+    suffixChar === '#' ? ' (mat)' : suffixChar === '+' ? ' (échec)' : '';
+  const core = suffixChar ? clean.slice(0, -1) : clean;
+
+  if (core === 'O-O-O') return `Grand roque${suffixText}`;
+  if (core === 'O-O') return `Petit roque${suffixText}`;
+
+  const pieceMatch = core.match(
+    /^([KQRBN])([a-h]?[1-8]?)(x?)([a-h][1-8])(?:=([QRBN]))?$/
+  );
+  if (pieceMatch) {
+    const [, piece, disamb, cap, target] = pieceMatch;
+    const name = PIECE_NAMES_FR[piece] ?? piece;
+    const disambTxt = disamb ? ` (${disamb})` : '';
+    const action = cap ? ' prend en ' : ' en ';
+    return `${name}${disambTxt}${action}${target}${suffixText}`;
+  }
+
+  const pawnMatch = core.match(/^([a-h])(?:x([a-h][1-8])|([1-8]))(?:=([QRBN]))?$/);
+  if (pawnMatch) {
+    const [, file, capTarget, rank, promo] = pawnMatch;
+    const target = capTarget ?? `${file}${rank}`;
+    const promoTxt = promo ? ` (${PIECE_NAMES_FR[promo] ?? promo})` : '';
+    if (capTarget) {
+      return `Pion ${file} prend en ${target}${promoTxt}${suffixText}`;
+    }
+    return `Pion en ${target}${promoTxt}${suffixText}`;
+  }
+
+  return clean;
+}
+
 function formatMoveForPrompt(san: string, notationStyle: NotationStyle): string {
+  if (notationStyle === 'plain_french') return sanToPlainFrench(san);
   return notationStyle === 'french' ? sanToFrenchNotation(san) : san;
 }
 
@@ -130,23 +175,25 @@ function buildCoachingToneInstruction(
 ): string {
   const toneDesc =
     style === 'direct'
-      ? 'Ton direct et exigeant : va droit au but, nomme les erreurs franchement sans tourner autour du pot, tout en restant très clair et constructif.'
+      ? 'Ton direct et très court : va droit au but en 1 à 2 phrases simples.'
       : style === 'concis'
-        ? 'Ton ultra-concis : réponses courtes, listes à puces nettes, zéro bavardage, uniquement des points simples et actionnables.'
-        : 'Ton chaleureux et très pédagogue, pensé pour quelqu’un qui veut progresser : explique avec des mots de tous les jours, de façon encourageante et concrète.';
+        ? 'Ton ultra-concis : phrases très courtes, zéro blabla.'
+        : 'Ton bienveillant, très court et facile à lire pour un débutant (2 phrases max par point).';
 
   const notationDesc =
-    notationStyle === 'french'
-      ? 'Quand tu cites un coup, écris TOUJOURS le nom de la pièce en français à côté de la notation (ex. « ton Cavalier en f3 (Cf3) », « ta Dame en d2 (Dd2) », « le petit roque (O-O) »).'
-      : 'Quand tu cites un coup, écris TOUJOURS le nom de la pièce en français à côté de la notation internationale Chess.com (ex. « ton Cavalier en f3 (Nf3) », « ta Dame en d2 (Qd2) », « ton Fou en b5 (Bb5) », « le petit roque (O-O) »).';
+    notationStyle === 'plain_french'
+      ? 'NOM DES PIÈCES EN FRANÇAIS OBLIGATOIRE : n’utilise JAMAIS les codes de notation (pas de Nf3, Qd2, Bb5, Rxf2, O-O, Cf3, Dd2). Écris toujours en français naturel : « Dame en d2 », « Fou en b5 », « Cavalier en f3 », « Tour prend en f2 », « Pion en e4 », « Petit roque ».'
+      : notationStyle === 'french'
+        ? 'Utilise la notation française en nommant aussi la pièce (ex. « Cavalier en f3 (Cf3) »).'
+        : 'Utilise la notation Chess.com en nommant aussi la pièce en français (ex. « Cavalier en f3 (Nf3) »).';
 
   return [
-    'Tu es un coach d’échecs francophone bienveillant qui explique à un joueur souhaitant progresser simplement.',
+    'Tu es un coach d’échecs francophone qui parle simplement et très brièvement à un débutant.',
     toneDesc,
     notationDesc,
     describeEloBracket(avgElo),
-    'LANGAGE SIMPLE OBLIGATOIRE : n’utilise JAMAIS de jargon technique brut comme « centipions », « Win% », « MultiPV », « ply » ou « prophylaxie ». Parle de pièces non protégées, de menace directe, de double attaque, de roi en danger, de développement ou d’avantage matériel/positionnel en termes humains.',
-    'RÈGLE ABSOLUE ANTI-HALLUCINATION : base uniquement ton analyse sur les coups, évaluations Stockfish, variantes PV et statistiques fournis dans le contexte. N’invente jamais de coups, de variantes ni de statistiques absentes des données.',
+    'BRIÈVETÉ ET LANGAGE SIMPLE : pas de longs paragraphes, pas de jargon (« centipions », « Win% », « MultiPV », « ply »). Dis simplement si le coup est mauvais et pourquoi en 2 phrases courtes.',
+    'RÈGLE ANTI-HALLUCINATION : base uniquement ton analyse sur les coups, variantes et stats fournis dans le contexte.',
   ].join('\n');
 }
 
@@ -214,84 +261,75 @@ export async function generateSessionReport(params: {
       precisionMoyenne: params.stats.avgAccuracy,
       gaffesParPartie: params.stats.avgBlundersPerGame,
       erreursParPartie: params.stats.avgMistakesPerGame,
-      imprecisionsParPartie: params.stats.avgInaccuraciesPerGame,
-      gainsManques: params.stats.totalMissedWins,
     },
-    parCouleur: params.stats.colorStats,
-    parPhase: params.stats.phaseStats,
     gestionTemps: params.stats.timeStats,
-    topOuvertures: params.stats.openings.slice(0, 6),
-    momentsCritiques: params.stats.criticalMoments.slice(0, 18).map((m: CriticalMomentRef) => ({
+    topOuvertures: params.stats.openings.slice(0, 4),
+    momentsCritiques: params.stats.criticalMoments.slice(0, 10).map((m: CriticalMomentRef) => ({
       refKey: `${m.gameId}:${m.ply}`,
       gameId: m.gameId,
       ply: m.ply,
       adversaire: m.opponentUsername,
-      date: m.gameDate,
       couleurJoueur: m.playerColor === 'w' ? 'Blancs' : 'Noirs',
-      ouverture: m.openingName,
-      coup: `${m.moveNumber}${m.playerColor === 'w' ? '.' : '...'} ${formatMoveForPrompt(m.playedSan, cfg.notationStyle)}`,
+      coup: `Coup ${m.moveNumber} : ${formatMoveForPrompt(m.playedSan, cfg.notationStyle)}`,
       meilleurCoup: formatMoveForPrompt(m.bestSan, cfg.notationStyle),
-      suiteStockfish: m.pvSan.map((s) => formatMoveForPrompt(s, cfg.notationStyle)).join(' '),
+      suiteStockfish: m.pvSan.slice(0, 3).map((s) => formatMoveForPrompt(s, cfg.notationStyle)).join(' puis '),
       phase: m.phase,
       type: m.isMissedWin ? 'gain_manque' : m.classification,
       evalAvant: formatEvalText(m.evalBeforeCp, m.mateBefore),
       evalApres: formatEvalText(m.evalAfterCp, m.mateAfter),
-      perteWinPct: m.winPctLoss,
-      horlogeRestanteSec: m.clockSeconds,
       tempsPasseSec: m.timeSpentSeconds,
-      enZeitnot: m.isZeitnot,
       gaffeImpulsive: m.isImpulsiveBlunder,
     })),
   };
 
-  const prompt = `Analyse ces ${params.stats.totalGames} parties Chess.com de ${params.username} (données Stockfish objectives ci-dessous) et produis un bilan de coaching clair et accessible en français au format JSON strict.
+  const prompt = `Analyse ces ${params.stats.totalGames} parties de ${params.username} et réponds de manière TRÈS COURTE, SIMPLE ET DIRECTE au format JSON strict.
 
-Données de la session :
+Données :
 ${JSON.stringify(compactPayload, null, 2)}
 
-Réponds UNIQUEMENT avec un objet JSON valide respectant exactement ce schéma :
+Schéma JSON exact attendu (respecte des phrases très courtes) :
 {
-  "summary": "Synthèse chaleureuse et simple de 3 à 4 phrases sur le niveau actuel, ce qui fonctionne et la priorité #1 pour progresser vite",
-  "strengths": ["2 à 4 points forts formulés simplement"],
+  "summary": "2 à 3 phrases courtes max : constat simple + priorité #1 pour progresser",
+  "strengths": ["2 points forts très courts (1 phrase chacun)"],
   "recurringWeaknesses": [
     {
-      "title": "Nom simple du problème récurrent (ex: Pièces laissées sans défense, Coups joués trop vite)",
+      "title": "Nom simple du problème (ex: Pièces laissées en prise)",
       "severity": "high" | "medium" | "low",
-      "frequency": "ex: 6 fois sur 10 parties",
-      "explanation": "Explication claire sans jargon de pourquoi cette erreur revient dans tes parties",
-      "actionableTip": "Réflexe concret et facile à appliquer dès la prochaine partie",
+      "frequency": "ex: 4 fois",
+      "explanation": "1 phrase courte et simple sur l'erreur",
+      "actionableTip": "1 réflexe simple en 1 phrase",
       "exampleRefs": [
-        { "gameId": "...", "ply": 24, "label": "vs adversaire — coup 12...Nf6" }
+        { "gameId": "...", "ply": 24, "label": "vs adversaire — coup 12" }
       ]
     }
   ],
   "phaseAnalysis": {
-    "opening": "Bilan simple sur le début de partie",
-    "middlegame": "Bilan simple sur le milieu de partie",
-    "endgame": "Bilan simple sur les fins de partie"
+    "opening": "1 phrase courte sur le début de partie",
+    "middlegame": "1 phrase courte sur le milieu de partie",
+    "endgame": "1 phrase courte sur les fins de partie"
   },
-  "timeManagementFeedback": "Analyse simple de la gestion du temps (coups trop rapides / manque de temps en fin de partie)",
+  "timeManagementFeedback": "1 à 2 phrases courtes sur la gestion du temps",
   "openingRecommendations": [
     {
-      "openingName": "Nom de l'ouverture présente dans topOuvertures",
-      "verdict": "Ce qui marche ou ce qui pose problème",
-      "suggestion": "Conseil concret d'amélioration"
+      "openingName": "Nom de l'ouverture",
+      "verdict": "1 phrase courte",
+      "suggestion": "1 conseil court"
     }
   ],
   "trainingPlan": [
     {
       "priority": 1,
-      "title": "Exercice ou habitude prioritaire",
-      "description": "Comment l'appliquer facilement",
+      "title": "Conseil prioritaire court",
+      "description": "1 phrase courte",
       "frequency": "ex: Avant chaque partie"
     }
   ],
   "keyMomentExplanations": {
-    "GAME_ID:PLY": "Explication simple de 2-3 phrases pour un débutant : pourquoi le coup joué pose problème, quelle pièce/menace était en jeu, et l'idée du meilleur coup."
+    "GAME_ID:PLY": "2 phrases courtes max : ex 'Non, jouer Pion en c2 laisse ta Tour sans défense. Mieux valait Tour prend en f2.'"
   }
 }
 
-Important : dans "exampleRefs", utilise uniquement des couples (gameId, ply) présents dans momentsCritiques. Dans "keyMomentExplanations", fournis une explication pour chaque refKey présent dans momentsCritiques.`;
+Contraintes : maximum 3 éléments dans recurringWeaknesses et 3 dans trainingPlan. Utilise uniquement des couples (gameId, ply) présents dans momentsCritiques.`;
 
   try {
     const { text, modelUsed } = await generateWithModelFallback(ai, cfg.model, prompt, {
@@ -303,9 +341,9 @@ Important : dans "exampleRefs", utilise uniquement des couples (gameId, ply) pr�
 
     const report: CoachingReport = {
       summary: parsed.summary ?? 'Bilan généré.',
-      strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
+      strengths: Array.isArray(parsed.strengths) ? parsed.strengths.slice(0, 3) : [],
       recurringWeaknesses: Array.isArray(parsed.recurringWeaknesses)
-        ? parsed.recurringWeaknesses
+        ? parsed.recurringWeaknesses.slice(0, 3)
         : [],
       phaseAnalysis: parsed.phaseAnalysis ?? {
         opening: 'Données insuffisantes.',
@@ -316,7 +354,7 @@ Important : dans "exampleRefs", utilise uniquement des couples (gameId, ply) pr�
       openingRecommendations: Array.isArray(parsed.openingRecommendations)
         ? parsed.openingRecommendations
         : [],
-      trainingPlan: Array.isArray(parsed.trainingPlan) ? parsed.trainingPlan : [],
+      trainingPlan: Array.isArray(parsed.trainingPlan) ? parsed.trainingPlan.slice(0, 3) : [],
       keyMomentExplanations:
         parsed.keyMomentExplanations && typeof parsed.keyMomentExplanations === 'object'
           ? parsed.keyMomentExplanations
@@ -350,21 +388,17 @@ export async function explainMoveWithGemini(params: {
 
   const played = formatMoveForPrompt(params.move.san, cfg.notationStyle);
   const best = formatMoveForPrompt(params.move.bestMoveSan, cfg.notationStyle);
-  const pv = params.move.pvSan.map((s) => formatMoveForPrompt(s, cfg.notationStyle)).join(' ');
+  const pv = params.move.pvSan.slice(0, 3).map((s) => formatMoveForPrompt(s, cfg.notationStyle)).join(' puis ');
 
-  const prompt = `Explique ce moment d'une partie ${params.game.timeControl} contre ${params.game.opponentUsername} (${params.game.playerElo} vs ${params.game.opponentElo} Elo, ouverture : ${params.game.openingName}).
+  const prompt = `Partie contre ${params.game.opponentUsername} (${params.game.playerElo} Elo).
 Position FEN avant le coup : ${params.move.fenBefore}
 Camp du joueur : ${params.move.color === 'w' ? 'Blancs' : 'Noirs'}
-Coup ${params.move.moveNumber} joué : ${played} (type : ${params.move.classification})
-Avantage avant -> après (en valeur de pions pour les Blancs) : ${formatEvalText(params.move.evalBeforeCp, params.move.mateBefore)} -> ${formatEvalText(params.move.evalAfterCp, params.move.mateAfter)}
-Meilleur coup conseillé : ${best}
-Suite recommandée : ${pv}
-${params.move.timeSpentSeconds !== null ? `Temps passé sur ce coup : ${params.move.timeSpentSeconds}s (horloge restante : ${params.move.clockSeconds}s)` : ''}
+Coup ${params.move.moveNumber} joué : ${played} (erreur : ${params.move.classification})
+Avantage avant -> après : ${formatEvalText(params.move.evalBeforeCp, params.move.mateBefore)} -> ${formatEvalText(params.move.evalAfterCp, params.move.mateAfter)}
+Meilleur coup conseillé : ${best} (suite : ${pv})
 
-Rédige une explication claire pour un joueur qui débute ou veut progresser, sans aucun jargon technique (pas de "centipions" ni de "Win%"), en 3 points courts :
-1. **Pourquoi ça pose problème :** explique simplement ce que ton coup laisse passer ou met en danger (en nommant la pièce en français).
-2. **Quoi jouer à la place :** explique l'idée simple derrière ${best} (suite : ${pv}).
-3. **Réflexe à retenir :** une règle simple pour ne plus refaire cette erreur.`;
+Réponds en 2 à 3 PHRASES COURTES MAXIMUM, très simples pour un débutant :
+Dis pourquoi « ${played} » n'est pas bon, et pourquoi « ${best} » était mieux.`;
 
   try {
     const { text } = await generateWithModelFallback(ai, cfg.model, prompt, {
@@ -391,16 +425,14 @@ export async function explainPuzzleWithGemini(puzzle: PuzzleItem, playerElo = 10
 
   const played = formatMoveForPrompt(puzzle.playedMoveSan, cfg.notationStyle);
   const best = formatMoveForPrompt(puzzle.bestMoveSan, cfg.notationStyle);
-  const pv = puzzle.pvSan.map((s) => formatMoveForPrompt(s, cfg.notationStyle)).join(' ');
+  const pv = puzzle.pvSan.slice(0, 3).map((s) => formatMoveForPrompt(s, cfg.notationStyle)).join(' puis ');
 
-  const prompt = `Ce puzzle vient d'une vraie partie du joueur contre ${puzzle.opponentUsername} (${puzzle.openingName}).
-FEN : ${puzzle.fen}
+  const prompt = `FEN : ${puzzle.fen}
 Trait aux : ${puzzle.playerColor === 'w' ? 'Blancs' : 'Noirs'}
 En partie, le joueur a joué : ${played}.
-La meilleure suite conseillée est : ${best} (suite : ${pv}).
-Thème : ${puzzle.theme}.
+Meilleur coup : ${best} (suite : ${pv}).
 
-Explique en 3 phrases claires et simples (sans jargon technique) pourquoi ${best} est gagnant ou sauve la position, et pourquoi ${played} échouait.`;
+Explique en 2 phrases courtes et simples pourquoi ${best} est meilleur que ${played}.`;
 
   try {
     const { text } = await generateWithModelFallback(ai, cfg.model, prompt, {
@@ -489,7 +521,7 @@ ${
 ${historyText ? `HISTORIQUE CONVERSATION :\n${historyText}\n` : ''}QUESTION DU JOUEUR :
 ${params.userMessage}
 
-Réponds en français de manière claire, simple et directement utile pour progresser (sans jargon technique et sans inventer de coups qui contredisent les données ci-dessus).`;
+Réponds en français en 2 à 3 phrases courtes maximum, très simples pour un débutant (sans jargon technique et sans inventer de coups qui contredisent les données ci-dessus).`;
 
   try {
     const { text } = await generateWithModelFallback(ai, cfg.model, fullPrompt, {

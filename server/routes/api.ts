@@ -85,7 +85,7 @@ apiRouter.put('/settings', (req: Request, res: Response) => {
     defaultUsername: string;
     geminiModel: 'gemini-3.5-flash-lite' | 'gemini-3.6-flash' | 'gemini-3.8-flash' | 'gemini-4-hydrogen';
     coachingStyle: 'pedagogue' | 'direct' | 'concis';
-    notationStyle: 'international' | 'french';
+    notationStyle: 'plain_french' | 'international' | 'french';
     defaultDepth: number;
     geminiApiKey: string;
     clearGeminiKey: boolean;
@@ -109,8 +109,12 @@ apiRouter.put('/settings', (req: Request, res: Response) => {
   ) {
     setSetting('coaching_style', body.coachingStyle);
   }
-  if (body.notationStyle === 'international' || body.notationStyle === 'french') {
-    setSetting('notation_style', body.notationStyle);
+  if (
+    body.notationStyle === 'plain_french' ||
+    body.notationStyle === 'international' ||
+    body.notationStyle === 'french'
+  ) {
+    setSetting('notation_style_v2', body.notationStyle);
   }
   if (typeof body.defaultDepth === 'number' && Number.isFinite(body.defaultDepth)) {
     const clamped = Math.max(8, Math.min(18, Math.round(body.defaultDepth)));

@@ -47,7 +47,7 @@ interface CoachHomeViewProps {
   onRegenerateReport: (sessionId: string) => Promise<void>;
 }
 
-const COUNT_OPTIONS = [5, 10, 20];
+const COUNT_OPTIONS = [1, 5, 10, 20];
 
 export function CoachHomeView({
   settings,
@@ -81,7 +81,7 @@ export function CoachHomeView({
   const [regenerating, setRegenerating] = useState(false);
   const [regenError, setRegenError] = useState<string | null>(null);
 
-  const notationStyle = settings?.notationStyle ?? 'international';
+  const notationStyle = settings?.notationStyle ?? 'plain_french';
 
   useEffect(() => {
     if (settings?.defaultUsername && !username) {
@@ -308,7 +308,7 @@ export function CoachHomeView({
                     className={`chip-btn ${count === n ? 'selected' : ''}`}
                     onClick={() => setCount(n)}
                   >
-                    {n} parties
+                    {n === 1 ? '1 partie (ma dernière)' : `${n} parties`}
                   </button>
                 ))}
               </div>
@@ -451,8 +451,20 @@ export function CoachHomeView({
               className="btn btn-chess"
               style={{ fontSize: '1rem', padding: '13px 20px' }}
             >
-              Analyser mes {count} dernières parties
+              {count === 1
+                ? 'Analyser ma dernière partie'
+                : `Analyser mes ${count} dernières parties`}
             </button>
+            <p
+              style={{
+                fontSize: '0.8rem',
+                color: 'var(--ink-muted)',
+                textAlign: 'center',
+                marginTop: -8,
+              }}
+            >
+              1 seule requête Gemini pour le bilan · 0 requête en parcourant tes coups
+            </p>
           </form>
         )}
 
@@ -692,7 +704,7 @@ export function CoachHomeView({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {report.recurringWeaknesses.map((w, idx) => (
+            {report.recurringWeaknesses.slice(0, 3).map((w, idx) => (
               <div
                 key={idx}
                 className="chess-card elevated compact"
@@ -825,7 +837,7 @@ export function CoachHomeView({
               </div>
               <h2 style={{ marginBottom: 14 }}>Plan simple pour progresser</h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {report.trainingPlan.map((step) => (
+                {report.trainingPlan.slice(0, 3).map((step) => (
                   <div
                     key={step.priority}
                     style={{
@@ -856,7 +868,7 @@ export function CoachHomeView({
               </div>
               <h2 style={{ marginBottom: 14 }}>Ce que tu fais déjà bien</h2>
               <ul style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 9, color: 'var(--ink-secondary)' }}>
-                {report.strengths.map((s, idx) => (
+                {report.strengths.slice(0, 3).map((s, idx) => (
                   <li key={idx} style={{ color: 'var(--ink-primary)' }}>
                     {s}
                   </li>

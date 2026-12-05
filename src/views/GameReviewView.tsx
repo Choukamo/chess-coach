@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  ChevronUp,
   Eye,
   FlipVertical2,
+  MessageSquare,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react';
 import type { Arrow } from 'react-chessboard';
 import {
@@ -24,6 +28,7 @@ import type {
   AnalyzedGameDetail,
   AnalyzedMove,
   AppSettings,
+  NotationStyle,
   SessionDetail,
 } from '../../shared/types';
 import { ChessboardPanel } from '../components/ChessboardPanel';
@@ -53,10 +58,10 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 function buildFallbackCoachText(
   move: AnalyzedMove | null,
-  notationStyle: 'international' | 'french'
+  notationStyle: NotationStyle
 ): string {
   if (!move) {
-    return 'Utilise les boutons « Erreur suivante → » pour passer directement aux moments importants de la partie.';
+    return 'Utilise « Erreur suivante → » pour voir tes moments clés (0 requête IA).';
   }
   const played = formatSan(move.san, notationStyle);
   const best = formatSan(move.bestMoveSan, notationStyle);
@@ -68,19 +73,19 @@ function buildFallbackCoachText(
 
   if (!isErr || !best || move.uci === move.bestMoveUci) {
     if (move.classification === 'book') {
-      return `Coup classique d’ouverture (${played}). Tu développes tes pièces tranquillement.`;
+      return `Coup d’ouverture classique : ${played}.`;
     }
-    return `Bien joué ! ${played} est un très bon coup dans cette position.`;
+    return `Bon coup (${played}).`;
   }
 
   const speedHint = move.isImpulsiveBlunder
-    ? ` (joué en seulement ${move.timeSpentSeconds}s : prends quelques secondes pour vérifier ce que menace l’adversaire !)`
+    ? ` (joué en ${move.timeSpentSeconds}s, trop vite)`
     : '';
 
   if (move.isMissedWin) {
-    return `Ici, avec ${played}, tu avais une belle occasion de prendre l’avantage. Le meilleur coup était ${best}${speedHint}. Clique sur « Voir le meilleur coup » juste en dessous pour le visualiser sur l’échiquier.`;
+    return `Gain manqué${speedHint} : tu as joué ${played}, mais ${best} prenait un gros avantage.`;
   }
-  return `Ton coup ${played} a mis ta position en difficulté${speedHint}. À la place, le Coach te conseillait ${best}. Clique sur « Voir le meilleur coup » pour comparer sur l’échiquier.`;
+  return `Non, là ce n’est pas bon${speedHint} : ${played} affaiblit ta position, joue plutôt ${best}.`;
 }
 
 export function GameReviewView({
@@ -102,9 +107,9 @@ export function GameReviewView({
   const [panelView, setPanelView] = useState<'coach' | 'moves'>('coach');
   const [explainingPly, setExplainingPly] = useState<number | null>(null);
   const [explainError, setExplainError] = useState<string | null>(null);
-  const autoExplainedRef = useRef<Set<string>>(new Set());
+  const [showChat, setShowChat] = useState(false);
 
-  const notationStyle = settings?.notationStyle ?? 'international';
+  const notationStyle = settings?.notationStyle ?? 'plain_french';
   const targetGameId = selectedGameId ?? activeSession?.games[0]?.id ?? null;
 
   useEffect(() => {
@@ -161,52 +166,32 @@ export function GameReviewView({
     return game.moves[ply - 1] ?? null;
   }, [game, ply]);
 
-  // Proactive auto-explanation with Gemini when landing on an unexplained player mistake
-  useEffect(() => {
-    if (!game || !currentMove || !settings?.hasGeminiKey) return;
-    if (!currentMove.isPlayerMove) return;
-    const isImportant =
-      currentMove.classification === 'blunder' ||
-      currentMove.classification === 'mistake' ||
-      currentMove.isMissedWin;
-    if (!isImportant) return;
+  // Explicit on-demand explanation (0 automatic Gemini request while browsing moves)
+  const handleAskAiExplanation = async () => {
+    if (!game || !currentMove) return;
     if (game.explanations[currentMove.ply]) return;
 
-    const cacheKey = `${game.id}:${currentMove.ply}`;
-    if (autoExplainedRef.current.has(cacheKey)) return;
-    autoExplainedRef.current.add(cacheKey);
-
-    let active = true;
     setExplainingPly(currentMove.ply);
     setExplainError(null);
-    api
-      .explainMove(game.id, currentMove.ply)
-      .then((res) => {
-        if (!active) return;
-        setGame((prev) =>
-          prev
-            ? {
-                ...prev,
-                explanations: {
-                  ...prev.explanations,
-                  [currentMove.ply]: res.explanation,
-                },
-              }
-            : prev
-        );
-      })
-      .catch((err) => {
-        if (!active) return;
-        setExplainError(err instanceof Error ? err.message : 'Erreur Gemini.');
-      })
-      .finally(() => {
-        if (active) setExplainingPly(null);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [game?.id, currentMove?.ply, settings?.hasGeminiKey]);
+    try {
+      const res = await api.explainMove(game.id, currentMove.ply);
+      setGame((prev) =>
+        prev
+          ? {
+              ...prev,
+              explanations: {
+                ...prev.explanations,
+                [currentMove.ply]: res.explanation,
+              },
+            }
+          : prev
+      );
+    } catch (err) {
+      setExplainError(err instanceof Error ? err.message : 'Erreur Gemini.');
+    } finally {
+      setExplainingPly(null);
+    }
+  };
 
   // Keyboard navigation
   useEffect(() => {
@@ -663,7 +648,7 @@ export function GameReviewView({
                 </div>
               )}
 
-              {/* Bulle du Coach (proactive) */}
+              {/* Bulle du Coach (sans requête auto) */}
               <div className="coach-bubble-wrap">
                 <CoachAvatar size="md" />
                 <div className="coach-bubble">
@@ -683,24 +668,43 @@ export function GameReviewView({
                     </p>
                   )}
 
-                  {currentMove && isErrorMove && currentMove.bestMoveSan && currentMove.uci !== currentMove.bestMoveUci && (
+                  {currentMove && isErrorMove && (
                     <div className="coach-bubble-actions">
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        style={{
-                          background: previewBestMove ? '#302E2B' : '#81B64C',
-                          color: '#FFFFFF',
-                        }}
-                        onClick={() => setPreviewBestMove((v) => !v)}
-                      >
-                        {previewBestMove ? <RotateCcw size={14} /> : <Eye size={14} />}
-                        <span>
-                          {previewBestMove
-                            ? `Revenir à mon coup (${formatSan(currentMove.san, notationStyle)})`
-                            : `Voir le meilleur coup (${formatSan(currentMove.bestMoveSan, notationStyle)})`}
-                        </span>
-                      </button>
+                      {currentMove.bestMoveSan && currentMove.uci !== currentMove.bestMoveUci && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{
+                            background: previewBestMove ? '#302E2B' : '#81B64C',
+                            color: '#FFFFFF',
+                          }}
+                          onClick={() => setPreviewBestMove((v) => !v)}
+                        >
+                          {previewBestMove ? <RotateCcw size={14} /> : <Eye size={14} />}
+                          <span>
+                            {previewBestMove
+                              ? `Revenir à mon coup (${formatSan(currentMove.san, notationStyle)})`
+                              : `Voir le meilleur coup (${formatSan(currentMove.bestMoveSan, notationStyle)})`}
+                          </span>
+                        </button>
+                      )}
+
+                      {settings?.hasGeminiKey && !aiExplanation && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ background: '#EFECE7', color: '#302E2B' }}
+                          onClick={() => void handleAskAiExplanation()}
+                          disabled={isExplainingNow}
+                        >
+                          <Sparkles size={14} />
+                          <span>
+                            {isExplainingNow
+                              ? 'Explication en cours…'
+                              : 'Demander pourquoi au Coach IA (1 requête)'}
+                          </span>
+                        </button>
+                      )}
 
                       {!settings?.hasGeminiKey && (
                         <button
@@ -767,35 +771,49 @@ export function GameReviewView({
                 )}
               </div>
 
-              {/* Questions toutes prêtes pour débutant */}
-              <div
-                style={{
-                  padding: 14,
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-canvas)',
-                }}
-              >
-                <div className="section-kicker" style={{ marginBottom: 8 }}>
-                  Besoin de mieux comprendre ?
-                </div>
-                <CoachChat
-                  scopeType="game"
-                  scopeId={game.id}
-                  ply={ply}
-                  contextLabel={
-                    currentMove
-                      ? `coup ${currentMove.moveNumber} (${formatSan(currentMove.san, notationStyle)})`
-                      : `cette partie`
-                  }
-                  suggestions={[
-                    'Explique-moi ça encore plus simplement',
-                    'Quelle était la menace adverse ici ?',
-                    'Pourquoi le coup conseillé est-il meilleur ?',
-                    'Comment éviter cette erreur la prochaine fois ?',
-                  ]}
-                  hasGeminiKey={Boolean(settings?.hasGeminiKey)}
-                  onOpenSettings={onOpenSettings}
-                />
+              {/* Chat IA replié par défaut pour éviter l'encombrement et les requêtes involontaires */}
+              <div>
+                <button
+                  type="button"
+                  className="collapse-toggle"
+                  onClick={() => setShowChat((v) => !v)}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <MessageSquare size={15} />
+                    <span>Poser une question au Coach (IA)</span>
+                  </span>
+                  {showChat ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                </button>
+
+                {showChat && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: 14,
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-canvas)',
+                    }}
+                  >
+                    <CoachChat
+                      scopeType="game"
+                      scopeId={game.id}
+                      ply={ply}
+                      contextLabel={
+                        currentMove
+                          ? `coup ${currentMove.moveNumber} (${formatSan(currentMove.san, notationStyle)})`
+                          : `cette partie`
+                      }
+                      suggestions={[
+                        'Explique-moi ça encore plus simplement',
+                        'Quelle était la menace adverse ici ?',
+                        'Pourquoi le coup conseillé est-il meilleur ?',
+                        'Comment éviter cette erreur la prochaine fois ?',
+                      ]}
+                      hasGeminiKey={Boolean(settings?.hasGeminiKey)}
+                      onOpenSettings={onOpenSettings}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           ) : (
@@ -815,7 +833,7 @@ export function GameReviewView({
                           setPanelView('coach');
                         }}
                       >
-                        <span className="mono">{formatSan(m.san, notationStyle)}</span>
+                        <span className="mono">{formatSan(m.san, notationStyle, true)}</span>
                         {(m.classification === 'blunder' ||
                           m.classification === 'mistake' ||
                           m.classification === 'inaccuracy' ||

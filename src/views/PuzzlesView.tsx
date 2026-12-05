@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   ArrowRight,
@@ -45,9 +45,8 @@ export function PuzzlesView({
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
-  const autoExplainedPuzzles = useRef<Set<string>>(new Set());
 
-  const notationStyle = settings?.notationStyle ?? 'international';
+  const notationStyle = settings?.notationStyle ?? 'plain_french';
 
   const loadPuzzles = async () => {
     setLoading(true);
@@ -90,20 +89,6 @@ export function PuzzlesView({
     setHintLevel(0);
     setExplainError(null);
   }, [currentPuzzle?.id]);
-
-  // Auto-explain puzzle with Gemini once solved if missing and key configured
-  useEffect(() => {
-    if (
-      feedback === 'solved' &&
-      currentPuzzle &&
-      !currentPuzzle.explanation &&
-      settings?.hasGeminiKey &&
-      !autoExplainedPuzzles.current.has(currentPuzzle.id)
-    ) {
-      autoExplainedPuzzles.current.add(currentPuzzle.id);
-      void handleExplainPuzzle();
-    }
-  }, [feedback, currentPuzzle?.id]);
 
   const hasTwoMoveSequence = useMemo(() => {
     if (!currentPuzzle || currentPuzzle.pvUci.length < 3) return false;
@@ -390,24 +375,24 @@ export function PuzzlesView({
               <div className="coach-bubble">
                 {feedback === 'idle' && (
                   <p>
-                    En partie, tu avais joué{' '}
+                    En partie, tu as joué{' '}
                     <strong className="mono" style={{ color: '#C53B2B' }}>
                       {formatSan(currentPuzzle.playedMoveSan, notationStyle)}
                     </strong>
-                    . Déplace une pièce sur l’échiquier pour trouver le bien meilleur coup !
+                    . Trouve le meilleur coup sur l’échiquier !
                   </p>
                 )}
 
                 {feedback === 'continue' && (
                   <p style={{ color: '#2E7D4F', fontWeight: 600 }}>
-                    Bien vu ! Trouve maintenant le coup suivant pour conclure.
+                    Bien vu ! Trouve le coup suivant.
                   </p>
                 )}
 
                 {feedback === 'wrong' && (
                   <p style={{ color: '#C53B2B', display: 'flex', alignItems: 'center', gap: 7 }}>
                     <XCircle size={16} />
-                    <span>Ce n’est pas le meilleur coup ici. Réessaie ou clique sur « Indice » !</span>
+                    <span>Non, pas celui-là. Réessaie ou clique sur « Indice ».</span>
                   </p>
                 )}
 
@@ -416,7 +401,7 @@ export function PuzzlesView({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, color: '#2E7D4F' }}>
                       <CheckCircle2 size={17} />
                       <span>
-                        Bravo ! La bonne suite était{' '}
+                        Bravo ! Le bon coup était{' '}
                         <span className="mono">
                           {formatSan(currentPuzzle.bestMoveSan, notationStyle)}
                         </span>
@@ -467,7 +452,11 @@ export function PuzzlesView({
                     >
                       <Sparkles size={14} />
                       <span>
-                        {settings?.hasGeminiKey ? 'Expliquer pourquoi' : 'Activer l’explication IA'}
+                        {settings?.hasGeminiKey
+                          ? explaining
+                            ? 'Explication…'
+                            : 'Demander pourquoi (1 requête IA)'
+                          : 'Activer l’explication IA'}
                       </span>
                     </button>
                   )}

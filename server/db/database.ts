@@ -292,7 +292,7 @@ export function normalizeGeminiModel(
 export function getStoredPreferences(): StoredAppPreferences {
   const model = getSetting('gemini_model');
   const style = getSetting('coaching_style');
-  const notation = getSetting('notation_style');
+  const notation = getSetting('notation_style_v2');
   const depthRaw = getSetting('default_depth');
   return {
     defaultUsername: getSetting('default_username') ?? '',
@@ -301,7 +301,10 @@ export function getStoredPreferences(): StoredAppPreferences {
       style === 'direct' || style === 'concis' || style === 'pedagogue'
         ? style
         : 'pedagogue',
-    notationStyle: notation === 'french' ? 'french' : 'international',
+    notationStyle:
+      notation === 'international' || notation === 'french' || notation === 'plain_french'
+        ? notation
+        : 'plain_french',
     defaultDepth: depthRaw ? Math.max(8, Math.min(18, Number(depthRaw) || 10)) : 10,
     geminiApiKey: getSetting('gemini_api_key') ?? '',
   };

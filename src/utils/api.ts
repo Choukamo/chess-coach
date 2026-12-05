@@ -5,7 +5,9 @@ import type {
   AppSettings,
   ChatMessage,
   ChessComProfile,
+  CoachingStyle,
   GeminiModelId,
+  NotationStyle,
   ProgressionData,
   PuzzleItem,
   PuzzleStatus,
@@ -46,8 +48,8 @@ export const api = {
   updateSettings: (payload: {
     defaultUsername?: string;
     geminiModel?: GeminiModelId;
-    coachingStyle?: 'pedagogue' | 'direct' | 'concis';
-    notationStyle?: 'international' | 'french';
+    coachingStyle?: CoachingStyle;
+    notationStyle?: NotationStyle;
     defaultDepth?: number;
     geminiApiKey?: string;
     clearGeminiKey?: boolean;

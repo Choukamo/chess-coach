@@ -162,6 +162,7 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
                 value={notationStyle}
                 onChange={(e) => setNotationStyle(e.target.value as NotationStyle)}
               >
+                <option value="plain_french">Français simple (Dame en d2, Fou en b5)</option>
                 <option value="international">Chess.com (Nf3, Qd2)</option>
                 <option value="french">Française (Cf3, Dd2)</option>
               </select>

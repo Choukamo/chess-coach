@@ -10,7 +10,7 @@ export type GamePhase = 'opening' | 'middlegame' | 'endgame';
 
 export type CoachingStyle = 'pedagogue' | 'direct' | 'concis';
 
-export type NotationStyle = 'international' | 'french';
+export type NotationStyle = 'plain_french' | 'international' | 'french';
 
 export type TimePreset = '5_and_10' | 'blitz_5' | 'rapid_10' | 'all' | 'custom';
 

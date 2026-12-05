@@ -14,7 +14,7 @@ import {
   upsertPuzzles,
 } from '../db/database.js';
 import { parseOpeningName, parseTimeControl } from '../services/chesscom.js';
-import { sanToFrenchNotation } from '../services/gemini.js';
+import { sanToFrenchNotation, sanToPlainFrench } from '../services/gemini.js';
 import { extractSequentialClocks, parsePgnGame } from '../services/pgnParser.js';
 import { extractPuzzlesFromGame } from '../services/puzzles.js';
 import { computeGamePhaseStats, computeSessionStats } from '../services/stats.js';
@@ -256,4 +256,16 @@ test('normalizeGeminiModel migrates retired 2.5 models to active Gemini models',
   assert.equal(normalizeGeminiModel(undefined), 'gemini-3.5-flash-lite');
   assert.equal(normalizeGeminiModel('gemini-3.6-flash'), 'gemini-3.6-flash');
   assert.equal(normalizeGeminiModel('gemini-4-hydrogen'), 'gemini-4-hydrogen');
+});
+
+test('sanToPlainFrench converts SAN moves to plain beginner French names', () => {
+  assert.equal(sanToPlainFrench('Qd2'), 'Dame en d2');
+  assert.equal(sanToPlainFrench('Nf3'), 'Cavalier en f3');
+  assert.equal(sanToPlainFrench('Rxf2'), 'Tour prend en f2');
+  assert.equal(sanToPlainFrench('e4'), 'Pion en e4');
+  assert.equal(sanToPlainFrench('exd5'), 'Pion e prend en d5');
+  assert.equal(sanToPlainFrench('O-O'), 'Petit roque');
+  assert.equal(sanToPlainFrench('O-O-O'), 'Grand roque');
+  assert.equal(sanToPlainFrench('Qxf7#'), 'Dame prend en f7 (mat)');
+  assert.equal(sanToPlainFrench('e8=Q'), 'Pion en e8 (Dame)');
 });
