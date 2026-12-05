@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, type GenerateContentConfig } from '@google/genai';
 import type {
   AnalyzedGameDetail,
   AnalyzedMove,
@@ -6,16 +6,55 @@ import type {
   CoachingReport,
   CoachingStyle,
   CriticalMomentRef,
+  GeminiModelId,
   NotationStyle,
   PuzzleItem,
   SessionStats,
 } from '../../shared/types.js';
 import { getStoredPreferences } from '../db/database.js';
 
+const FALLBACK_MODELS: GeminiModelId[] = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',
+];
+
+async function generateWithModelFallback(
+  ai: GoogleGenAI,
+  primaryModel: GeminiModelId,
+  contents: string,
+  config: GenerateContentConfig
+): Promise<{ text: string; modelUsed: GeminiModelId }> {
+  const candidates: GeminiModelId[] = [
+    primaryModel,
+    ...FALLBACK_MODELS.filter((m) => m !== primaryModel),
+  ];
+
+  let lastErr: unknown = null;
+  for (const model of candidates) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents,
+        config,
+      });
+      return { text: (response.text ?? '').trim(), modelUsed: model };
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/404|NOT_FOUND|no longer available|not found/i.test(msg)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr ?? new Error('Aucun modèle Gemini disponible.');
+}
+
 export function resolveGeminiConfig(): {
   apiKey: string | null;
   source: 'settings' | 'env' | 'none';
-  model: 'gemini-2.5-flash' | 'gemini-2.5-pro';
+  model: GeminiModelId;
   coachingStyle: CoachingStyle;
   notationStyle: NotationStyle;
 } {
@@ -139,7 +178,7 @@ function mapGeminiError(err: unknown): Error {
   }
   if (/429|quota|RESOURCE_EXHAUSTED/i.test(msg)) {
     return new Error(
-      'Quota de l’API Gemini atteint temporairement (429). Patientez une minute ou passez sur Gemini 2.5 Flash.'
+      'Quota de l’API Gemini atteint temporairement (429). Patientez une minute ou passez sur Gemini 3.5 Flash-Lite.'
     );
   }
   return new Error(`Erreur Gemini : ${msg}`);
@@ -255,18 +294,12 @@ Réponds UNIQUEMENT avec un objet JSON valide respectant exactement ce schéma :
 Important : dans "exampleRefs", utilise uniquement des couples (gameId, ply) présents dans momentsCritiques. Dans "keyMomentExplanations", fournis une explication pour chaque refKey présent dans momentsCritiques.`;
 
   try {
-    const response = await ai.models.generateContent({
-      model: cfg.model,
-      contents: prompt,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        temperature: 0.35,
-      },
+    const { text, modelUsed } = await generateWithModelFallback(ai, cfg.model, prompt, {
+      systemInstruction,
+      responseMimeType: 'application/json',
     });
 
-    const rawText = response.text ?? '';
-    const parsed = JSON.parse(cleanJsonResponse(rawText)) as Partial<CoachingReport>;
+    const parsed = JSON.parse(cleanJsonResponse(text)) as Partial<CoachingReport>;
 
     const report: CoachingReport = {
       summary: parsed.summary ?? 'Bilan généré.',
@@ -289,11 +322,11 @@ Important : dans "exampleRefs", utilise uniquement des couples (gameId, ply) pr�
           ? parsed.keyMomentExplanations
           : {},
       generatedAt: Date.now(),
-      modelUsed: cfg.model,
+      modelUsed,
       coachingStyle: cfg.coachingStyle,
     };
 
-    return { report, modelUsed: cfg.model };
+    return { report, modelUsed };
   } catch (err) {
     throw mapGeminiError(err);
   }
@@ -334,15 +367,10 @@ Rédige une explication claire pour un joueur qui débute ou veut progresser, sa
 3. **Réflexe à retenir :** une règle simple pour ne plus refaire cette erreur.`;
 
   try {
-    const response = await ai.models.generateContent({
-      model: cfg.model,
-      contents: prompt,
-      config: {
-        systemInstruction,
-        temperature: 0.35,
-      },
+    const { text } = await generateWithModelFallback(ai, cfg.model, prompt, {
+      systemInstruction,
     });
-    return (response.text ?? '').trim();
+    return text;
   } catch (err) {
     throw mapGeminiError(err);
   }
@@ -368,22 +396,17 @@ export async function explainPuzzleWithGemini(puzzle: PuzzleItem, playerElo = 10
   const prompt = `Ce puzzle vient d'une vraie partie du joueur contre ${puzzle.opponentUsername} (${puzzle.openingName}).
 FEN : ${puzzle.fen}
 Trait aux : ${puzzle.playerColor === 'w' ? 'Blancs' : 'Noirs'}
-En partie, le joueur a joué : ${played} (perte ${puzzle.winPctLoss}%).
-La solution Stockfish est : ${best} (suite : ${pv}).
+En partie, le joueur a joué : ${played}.
+La meilleure suite conseillée est : ${best} (suite : ${pv}).
 Thème : ${puzzle.theme}.
 
-Explique en 3 phrases claires pourquoi ${best} est gagnant ou sauve la position, et pourquoi ${played} échouait.`;
+Explique en 3 phrases claires et simples (sans jargon technique) pourquoi ${best} est gagnant ou sauve la position, et pourquoi ${played} échouait.`;
 
   try {
-    const response = await ai.models.generateContent({
-      model: cfg.model,
-      contents: prompt,
-      config: {
-        systemInstruction,
-        temperature: 0.35,
-      },
+    const { text } = await generateWithModelFallback(ai, cfg.model, prompt, {
+      systemInstruction,
     });
-    return (response.text ?? '').trim();
+    return text;
   } catch (err) {
     throw mapGeminiError(err);
   }
@@ -443,11 +466,11 @@ export async function chatWithCoachGemini(params: {
 - Moments clés de la partie : ${blundersSummary || 'Aucun'}
 ${
   currentMove
-    ? `- POSITION ACTUELLEMENT AFFICHÉE (après coup ${currentMove.moveNumber}${currentMove.color === 'w' ? '.' : '...'} ${formatMoveForPrompt(currentMove.san, cfg.notationStyle)}, ply ${currentMove.ply}) :
+    ? `- POSITION ACTUELLEMENT AFFICHÉE (après coup ${currentMove.moveNumber}${currentMove.color === 'w' ? '.' : '...'} ${formatMoveForPrompt(currentMove.san, cfg.notationStyle)}) :
   * FEN avant le coup : ${currentMove.fenBefore}
   * FEN après le coup : ${currentMove.fenAfter}
-  * Eval avant -> après : ${formatEvalText(currentMove.evalBeforeCp, currentMove.mateBefore)} -> ${formatEvalText(currentMove.evalAfterCp, currentMove.mateAfter)}
-  * Meilleur coup Stockfish sur cette position : ${formatMoveForPrompt(currentMove.bestMoveSan, cfg.notationStyle)} (variante : ${currentMove.pvSan.map((s) => formatMoveForPrompt(s, cfg.notationStyle)).join(' ')})
+  * Avantage avant -> après : ${formatEvalText(currentMove.evalBeforeCp, currentMove.mateBefore)} -> ${formatEvalText(currentMove.evalAfterCp, currentMove.mateAfter)}
+  * Meilleur coup conseillé sur cette position : ${formatMoveForPrompt(currentMove.bestMoveSan, cfg.notationStyle)} (suite : ${currentMove.pvSan.map((s) => formatMoveForPrompt(s, cfg.notationStyle)).join(' ')})
   * Horloge : ${currentMove.clockSeconds ?? 'N/A'}s (temps passé : ${currentMove.timeSpentSeconds ?? 'N/A'}s)`
     : '- Position affichée : position de départ'
 }
@@ -466,18 +489,13 @@ ${
 ${historyText ? `HISTORIQUE CONVERSATION :\n${historyText}\n` : ''}QUESTION DU JOUEUR :
 ${params.userMessage}
 
-Réponds en français de manière claire, structurée et directement utile pour progresser (sans jamais inventer de coups qui contredisent les données Stockfish ci-dessus).`;
+Réponds en français de manière claire, simple et directement utile pour progresser (sans jargon technique et sans inventer de coups qui contredisent les données ci-dessus).`;
 
   try {
-    const response = await ai.models.generateContent({
-      model: cfg.model,
-      contents: fullPrompt,
-      config: {
-        systemInstruction,
-        temperature: 0.4,
-      },
+    const { text } = await generateWithModelFallback(ai, cfg.model, fullPrompt, {
+      systemInstruction,
     });
-    return (response.text ?? '').trim();
+    return text;
   } catch (err) {
     throw mapGeminiError(err);
   }

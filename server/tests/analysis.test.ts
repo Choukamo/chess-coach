@@ -7,6 +7,7 @@ import {
   getCachedGameByUrl,
   initDatabase,
   listPuzzles,
+  normalizeGeminiModel,
   recordPuzzleAttempt,
   resetDbForTests,
   saveAnalyzedGame,
@@ -247,4 +248,12 @@ test('SQLite caching, puzzle extraction, and attempt tracking work end-to-end', 
 
   resetDbForTests();
   fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('normalizeGeminiModel migrates retired 2.5 models to active Gemini models', () => {
+  assert.equal(normalizeGeminiModel('gemini-2.5-flash'), 'gemini-3.5-flash-lite');
+  assert.equal(normalizeGeminiModel('gemini-2.5-pro'), 'gemini-3.8-flash');
+  assert.equal(normalizeGeminiModel(undefined), 'gemini-3.5-flash-lite');
+  assert.equal(normalizeGeminiModel('gemini-3.6-flash'), 'gemini-3.6-flash');
+  assert.equal(normalizeGeminiModel('gemini-4-hydrogen'), 'gemini-4-hydrogen');
 });

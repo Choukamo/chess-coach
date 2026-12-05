@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ExternalLink, KeyRound, Save, X } from 'lucide-react';
-import type { AppSettings, CoachingStyle, NotationStyle } from '../../shared/types';
+import type { AppSettings, CoachingStyle, GeminiModelId, NotationStyle } from '../../shared/types';
 import { api } from '../utils/api';
 
 interface SettingsModalProps {
@@ -171,17 +171,17 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
               <label className="field-label" htmlFor="setting-model">
                 Modèle Gemini
               </label>
-              <select
-                id="setting-model"
-                className="select"
-                value={geminiModel}
-                onChange={(e) =>
-                  setGeminiModel(e.target.value as 'gemini-2.5-flash' | 'gemini-2.5-pro')
-                }
-              >
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
-              </select>
+                <select
+                  id="setting-model"
+                  className="select"
+                  value={geminiModel}
+                  onChange={(e) => setGeminiModel(e.target.value as GeminiModelId)}
+                >
+                  <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
+                  <option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
+                  <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+                  <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
+                </select>
             </div>
           </div>
 

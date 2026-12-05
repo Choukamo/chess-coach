@@ -356,9 +356,15 @@ export interface ChatMessage {
   createdAt: number;
 }
 
+export type GeminiModelId =
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-3.6-flash'
+  | 'gemini-3.8-flash'
+  | 'gemini-4-hydrogen';
+
 export interface AppSettings {
   defaultUsername: string;
-  geminiModel: 'gemini-2.5-flash' | 'gemini-2.5-pro';
+  geminiModel: GeminiModelId;
   coachingStyle: CoachingStyle;
   notationStyle: NotationStyle;
   defaultDepth: number;

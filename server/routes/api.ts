@@ -83,7 +83,7 @@ apiRouter.get('/settings', (_req: Request, res: Response) => {
 apiRouter.put('/settings', (req: Request, res: Response) => {
   const body = req.body as Partial<{
     defaultUsername: string;
-    geminiModel: 'gemini-2.5-flash' | 'gemini-2.5-pro';
+    geminiModel: 'gemini-3.5-flash-lite' | 'gemini-3.6-flash' | 'gemini-3.8-flash' | 'gemini-4-hydrogen';
     coachingStyle: 'pedagogue' | 'direct' | 'concis';
     notationStyle: 'international' | 'french';
     defaultDepth: number;
@@ -94,7 +94,12 @@ apiRouter.put('/settings', (req: Request, res: Response) => {
   if (typeof body.defaultUsername === 'string') {
     setSetting('default_username', body.defaultUsername.trim());
   }
-  if (body.geminiModel === 'gemini-2.5-flash' || body.geminiModel === 'gemini-2.5-pro') {
+  if (
+    body.geminiModel === 'gemini-3.5-flash-lite' ||
+    body.geminiModel === 'gemini-3.6-flash' ||
+    body.geminiModel === 'gemini-3.8-flash' ||
+    body.geminiModel === 'gemini-4-hydrogen'
+  ) {
     setSetting('gemini_model', body.geminiModel);
   }
   if (

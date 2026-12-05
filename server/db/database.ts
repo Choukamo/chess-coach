@@ -262,11 +262,31 @@ export function deleteSetting(key: string): void {
 
 export interface StoredAppPreferences {
   defaultUsername: string;
-  geminiModel: 'gemini-2.5-flash' | 'gemini-2.5-pro';
+  geminiModel:
+    | 'gemini-3.5-flash-lite'
+    | 'gemini-3.6-flash'
+    | 'gemini-3.8-flash'
+    | 'gemini-4-hydrogen';
   coachingStyle: CoachingStyle;
   notationStyle: NotationStyle;
   defaultDepth: number;
   geminiApiKey: string;
+}
+
+export function normalizeGeminiModel(
+  raw?: string | null
+): 'gemini-3.5-flash-lite' | 'gemini-3.6-flash' | 'gemini-3.8-flash' | 'gemini-4-hydrogen' {
+  switch (raw) {
+    case 'gemini-3.5-flash-lite':
+    case 'gemini-3.6-flash':
+    case 'gemini-3.8-flash':
+    case 'gemini-4-hydrogen':
+      return raw;
+    case 'gemini-2.5-pro':
+      return 'gemini-3.8-flash';
+    default:
+      return 'gemini-3.5-flash-lite';
+  }
 }
 
 export function getStoredPreferences(): StoredAppPreferences {
@@ -276,12 +296,7 @@ export function getStoredPreferences(): StoredAppPreferences {
   const depthRaw = getSetting('default_depth');
   return {
     defaultUsername: getSetting('default_username') ?? '',
-    geminiModel:
-      model === 'gemini-2.5-pro'
-        ? 'gemini-2.5-pro'
-        : process.env.GEMINI_MODEL === 'gemini-2.5-pro'
-          ? 'gemini-2.5-pro'
-          : 'gemini-2.5-flash',
+    geminiModel: normalizeGeminiModel(model ?? process.env.GEMINI_MODEL),
     coachingStyle:
       style === 'direct' || style === 'concis' || style === 'pedagogue'
         ? style

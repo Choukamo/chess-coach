@@ -5,6 +5,7 @@ import type {
   AppSettings,
   ChatMessage,
   ChessComProfile,
+  GeminiModelId,
   ProgressionData,
   PuzzleItem,
   PuzzleStatus,
@@ -44,7 +45,7 @@ export const api = {
   getSettings: () => request<AppSettings>('/api/settings'),
   updateSettings: (payload: {
     defaultUsername?: string;
-    geminiModel?: 'gemini-2.5-flash' | 'gemini-2.5-pro';
+    geminiModel?: GeminiModelId;
     coachingStyle?: 'pedagogue' | 'direct' | 'concis';
     notationStyle?: 'international' | 'french';
     defaultDepth?: number;
