@@ -3,6 +3,7 @@ import type {
   AnalyzedGameDetail,
   AnalyzedMove,
   ChatMessage,
+  ChatScopeType,
   CoachingReport,
   CoachingStyle,
   CriticalMomentRef,
@@ -444,11 +445,146 @@ Explique en 2 phrases courtes et simples pourquoi ${best} est meilleur que ${pla
   }
 }
 
+const PUZZLE_THEME_FR: Record<string, string> = {
+  hanging_piece: 'Pièce laissée en prise',
+  missed_tactic: 'Tactique manquée',
+  king_safety: 'Sécurité du roi',
+  endgame: 'Finale',
+  opening_error: 'Erreur d’ouverture',
+  time_trouble: 'Pression du temps',
+};
+
+const PHASE_FR: Record<string, string> = {
+  opening: 'ouverture',
+  middlegame: 'milieu de jeu',
+  endgame: 'finale',
+};
+
+export function buildCoachProfileContext(params: {
+  username?: string;
+  games: AnalyzedGameDetail[];
+  stats: SessionStats;
+  latestReport?: CoachingReport | null;
+  puzzles: PuzzleItem[];
+  notationStyle: NotationStyle;
+}): { contextText: string; playerElo: number } {
+  if (params.games.length === 0) {
+    return {
+      playerElo: 900,
+      contextText:
+        "PROFIL JOUEUR : Aucune partie Chess.com n'a encore été analysée. Donne des conseils simples, concrets et adaptés à un débutant aux échecs, et rappelle si utile qu'analyser sa dernière partie permettra des conseils encore plus précis.",
+    };
+  }
+
+  const playerElo = params.stats.avgElo || params.games[0].playerElo || 1000;
+  const { stats } = params;
+  const parts: string[] = [];
+
+  parts.push(`PROFIL GÉNÉRAL${params.username ? ` (${params.username})` : ''} :
+- Parties récentes analysées : ${stats.totalGames} (Elo moyen : ${playerElo})
+- Résultats : ${stats.wins}V / ${stats.draws}N / ${stats.losses}D (${stats.winRate}% victoires)
+- Précision moyenne : ${stats.avgAccuracy}% (Blancs : ${stats.colorStats.white.avgAccuracy ?? 'N/A'}%, Noirs : ${stats.colorStats.black.avgAccuracy ?? 'N/A'}%)
+- Erreurs moyennes / partie : ${stats.avgBlundersPerGame} gaffes, ${stats.avgMistakesPerGame} erreurs, ${stats.avgInaccuraciesPerGame} imprécisions, ${stats.totalMissedWins} gains manqués au total`);
+
+  parts.push(`PRÉCISION PAR PHASE :
+- Ouverture : ${stats.phaseStats.opening.accuracy ?? 'N/A'}% (${stats.phaseStats.opening.blunders} gaffes)
+- Milieu de jeu : ${stats.phaseStats.middlegame.accuracy ?? 'N/A'}% (${stats.phaseStats.middlegame.blunders} gaffes)
+- Finale : ${stats.phaseStats.endgame.accuracy ?? 'N/A'}% (${stats.phaseStats.endgame.blunders} gaffes)`);
+
+  parts.push(`GESTION DU TEMPS :
+- Gaffes jouées trop vite (< 4s) : ${stats.timeStats.impulsiveBlunders}
+- Erreurs en manque de temps : ${stats.timeStats.zeitnotErrors}
+- Défaites au temps : ${stats.timeStats.timeoutLosses}
+- Temps moyen par coup : ${stats.timeStats.avgTimePerMove ?? 'N/A'}s`);
+
+  if (stats.openings.length > 0) {
+    const openingsLines = stats.openings
+      .slice(0, 5)
+      .map(
+        (op) =>
+          `- ${op.openingName} : ${op.games} partie(s), ${op.wins}V/${op.draws}N/${op.losses}D, ${op.avgAccuracy}% précision`
+      );
+    parts.push(`OUVERTURES LES PLUS JOUÉES :\n${openingsLines.join('\n')}`);
+  }
+
+  if (params.puzzles.length > 0) {
+    const themeCounts = new Map<string, number>();
+    let solved = 0;
+    for (const p of params.puzzles) {
+      themeCounts.set(p.theme, (themeCounts.get(p.theme) ?? 0) + 1);
+      if (p.status === 'solved') solved++;
+    }
+    const topThemes = Array.from(themeCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([theme, cnt]) => `- ${PUZZLE_THEME_FR[theme] ?? theme} : ${cnt} fois`);
+    parts.push(
+      `THÈMES D'ERREURS RÉCURRENTS (PUZZLES) : ${solved}/${params.puzzles.length} réussis\n${topThemes.join('\n')}`
+    );
+  }
+
+  const recentGamesLines = params.games.slice(0, 5).map((g) => {
+    const date = new Date(g.endTime * 1000).toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+    });
+    const color = g.playerColor === 'w' ? 'Blancs' : 'Noirs';
+    const outcome =
+      g.playerOutcome === 'win'
+        ? 'victoire'
+        : g.playerOutcome === 'loss'
+          ? 'défaite'
+          : 'nulle';
+    return `- ${date} (${color}) vs ${g.opponentUsername} : ${outcome}, ${g.openingName}, ${g.playerAccuracy}% précision (${g.blunders} gaffes, ${g.mistakes} erreurs)`;
+  });
+  parts.push(`5 DERNIÈRES PARTIES :\n${recentGamesLines.join('\n')}`);
+
+  if (stats.criticalMoments.length > 0) {
+    const momentLines = stats.criticalMoments.slice(0, 6).map((m) => {
+      const played = formatMoveForPrompt(m.playedSan, params.notationStyle);
+      const best = formatMoveForPrompt(m.bestSan, params.notationStyle);
+      const phase = PHASE_FR[m.phase] ?? m.phase;
+      const errType = m.isMissedWin
+        ? 'gain manqué'
+        : m.classification === 'blunder'
+          ? 'gaffe'
+          : 'erreur';
+      const quickNote =
+        m.timeSpentSeconds !== null && m.timeSpentSeconds <= 4
+          ? ` (joué en ${m.timeSpentSeconds}s)`
+          : '';
+      return `- vs ${m.opponentUsername}, coup ${m.moveNumber} (${phase}) : ${errType}${quickNote}, joué ${played} au lieu de ${best}`;
+    });
+    parts.push(`EXEMPLES CONCRETS D'ERREURS RÉCENTES :\n${momentLines.join('\n')}`);
+  }
+
+  if (params.latestReport) {
+    const rep = params.latestReport;
+    const weaknessesText = rep.recurringWeaknesses
+      .slice(0, 3)
+      .map((w) => `- ${w.title} : ${w.actionableTip}`)
+      .join('\n');
+    const strengthsText = rep.strengths
+      .slice(0, 3)
+      .map((s) => `- ${s}`)
+      .join('\n');
+    parts.push(
+      `DERNIER BILAN DU COACH :\nRésumé : ${rep.summary}${
+        weaknessesText ? `\nDéfauts repérés :\n${weaknessesText}` : ''
+      }${strengthsText ? `\nPoints forts :\n${strengthsText}` : ''}`
+    );
+  }
+
+  return { contextText: parts.join('\n\n'), playerElo };
+}
+
 export async function chatWithCoachGemini(params: {
-  scopeType: 'game' | 'session';
+  scopeType: ChatScopeType;
   game?: AnalyzedGameDetail;
   ply?: number | null;
   sessionSummaryContext?: string;
+  coachProfileContext?: string;
+  playerElo?: number;
   history: ChatMessage[];
   userMessage: string;
 }): Promise<string> {
@@ -459,7 +595,7 @@ export async function chatWithCoachGemini(params: {
     );
   }
 
-  const elo = params.game?.playerElo ?? 1100;
+  const elo = params.game?.playerElo ?? params.playerElo ?? 1100;
   const ai = new GoogleGenAI({ apiKey: cfg.apiKey });
   const systemInstruction = buildCoachingToneInstruction(
     cfg.coachingStyle,
@@ -507,6 +643,8 @@ ${
     : '- Position affichée : position de départ'
 }
 - Coups autour de la position : ${recentMoves || 'Début de partie'}`;
+  } else if (params.scopeType === 'coach' && params.coachProfileContext) {
+    contextBlock = params.coachProfileContext;
   } else if (params.sessionSummaryContext) {
     contextBlock = `CONTEXTE SESSION MULTI-PARTIES :\n${params.sessionSummaryContext}`;
   }
@@ -516,12 +654,17 @@ ${
     .map((m) => `${m.role === 'user' ? 'Joueur' : 'Coach'}: ${m.content}`)
     .join('\n');
 
+  const answerInstruction =
+    params.scopeType === 'coach'
+      ? 'Réponds en français de façon claire, concrète et personnalisée en te basant sur les dernières parties et la manière de jouer du joueur ci-dessus. Donne des conseils et astuces précis pour corriger ses problèmes (maximum 4 à 5 phrases courtes ou 3 puces très courtes), sans jargon compliqué et sans inventer de statistiques qui contredisent les données ci-dessus.'
+      : 'Réponds en français en 2 à 3 phrases courtes maximum, très simples pour un débutant (sans jargon technique et sans inventer de coups qui contredisent les données ci-dessus).';
+
   const fullPrompt = `${contextBlock}
 
 ${historyText ? `HISTORIQUE CONVERSATION :\n${historyText}\n` : ''}QUESTION DU JOUEUR :
 ${params.userMessage}
 
-Réponds en français en 2 à 3 phrases courtes maximum, très simples pour un débutant (sans jargon technique et sans inventer de coups qui contredisent les données ci-dessus).`;
+${answerInstruction}`;
 
   try {
     const { text } = await generateWithModelFallback(ai, cfg.model, fullPrompt, {

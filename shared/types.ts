@@ -346,9 +346,11 @@ export interface AnalysisJobState {
   error?: string;
 }
 
+export type ChatScopeType = 'game' | 'session' | 'coach';
+
 export interface ChatMessage {
   id: string;
-  scopeType: 'game' | 'session';
+  scopeType: ChatScopeType;
   scopeId: string;
   ply: number | null;
   role: 'user' | 'assistant';

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Send, Trash2 } from 'lucide-react';
-import type { ChatMessage } from '../../shared/types';
+import type { ChatMessage, ChatScopeType } from '../../shared/types';
 import { api } from '../utils/api';
 
 interface CoachChatProps {
-  scopeType: 'game' | 'session';
+  scopeType: ChatScopeType;
   scopeId: string;
   ply?: number | null;
   contextLabel: string;
   suggestions: string[];
+  placeholder?: string;
+  costNote?: string;
   hasGeminiKey: boolean;
   onOpenSettings: () => void;
 }
@@ -19,6 +21,8 @@ export function CoachChat({
   ply = null,
   contextLabel,
   suggestions,
+  placeholder,
+  costNote,
   hasGeminiKey,
   onOpenSettings,
 }: CoachChatProps) {
@@ -26,7 +30,7 @@ export function CoachChat({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const messagesBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -45,7 +49,9 @@ export function CoachChat({
   }, [scopeType, scopeId]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messagesBoxRef.current) {
+      messagesBoxRef.current.scrollTop = messagesBoxRef.current.scrollHeight;
+    }
   }, [messages.length, loading]);
 
   const sendMessage = async (textToSend?: string) => {
@@ -99,22 +105,28 @@ export function CoachChat({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
+          flexWrap: 'wrap',
         }}
       >
         <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
           Questions rapides sur {contextLabel.toLowerCase()}
         </span>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={handleClear}
-            title="Effacer la conversation"
-          >
-            <Trash2 size={13} />
-            <span>Effacer</span>
-          </button>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {costNote && (
+            <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>{costNote}</span>
+          )}
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={handleClear}
+              title="Effacer la conversation"
+            >
+              <Trash2 size={13} />
+              <span>Effacer</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 7 }}>
@@ -132,7 +144,7 @@ export function CoachChat({
       </div>
 
       {(messages.length > 0 || loading) && (
-        <div className="chat-messages">
+        <div ref={messagesBoxRef} className="chat-messages">
           {messages.map((m) => (
             <div key={m.id} className={`chat-bubble ${m.role}`}>
               {m.content}
@@ -143,7 +155,6 @@ export function CoachChat({
               Le Coach réfléchit…
             </div>
           )}
-          <div ref={bottomRef} />
         </div>
       )}
 
@@ -162,10 +173,11 @@ export function CoachChat({
       >
         <input
           type="text"
+          data-testid={`coach-chat-input-${scopeType}`}
           className="input"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ou pose ta propre question…"
+          placeholder={placeholder ?? 'Ou pose ta propre question…'}
           disabled={loading}
         />
         <button

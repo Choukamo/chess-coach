@@ -4,6 +4,7 @@ import type {
   AnalyzedGameDetail,
   AppSettings,
   ChatMessage,
+  ChatScopeType,
   ChessComProfile,
   CoachingStyle,
   GeminiModelId,
@@ -113,13 +114,13 @@ export const api = {
       method: 'POST',
     }),
 
-  listChat: (scopeType: 'game' | 'session', scopeId: string) =>
+  listChat: (scopeType: ChatScopeType, scopeId: string) =>
     request<ChatMessage[]>(
       `/api/chat?scopeType=${scopeType}&scopeId=${encodeURIComponent(scopeId)}`
     ),
 
   sendChatMessage: (payload: {
-    scopeType: 'game' | 'session';
+    scopeType: ChatScopeType;
     scopeId: string;
     ply?: number | null;
     message: string;
@@ -129,7 +130,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  clearChat: (scopeType: 'game' | 'session', scopeId: string) =>
+  clearChat: (scopeType: ChatScopeType, scopeId: string) =>
     request<{ ok: boolean }>(
       `/api/chat?scopeType=${scopeType}&scopeId=${encodeURIComponent(scopeId)}`,
       { method: 'DELETE' }

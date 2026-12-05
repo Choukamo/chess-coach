@@ -179,6 +179,44 @@ export function CoachHomeView({
         )
       : 12;
 
+  const coachScopeId =
+    (activeSession?.username || settings?.defaultUsername || 'general')
+      .trim()
+      .toLowerCase() || 'general';
+  const hasAnalyzedHistory = Boolean(activeSession || sessions.length > 0);
+
+  const mainCoachChatCard = (
+    <section className="chess-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <CoachAvatar size="sm" />
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Parler avec ton Coach</h2>
+          <p style={{ margin: '2px 0 0', fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
+            {hasAnalyzedHistory
+              ? 'S’appuie sur tes dernières parties analysées et ta manière de jouer pour te donner des conseils précis.'
+              : 'Pose tes questions sur les échecs (analyse au moins 1 partie pour des conseils basés sur ton jeu).'}
+          </p>
+        </div>
+      </div>
+
+      <CoachChat
+        scopeType="coach"
+        scopeId={coachScopeId}
+        contextLabel="tes dernières parties et ta façon de jouer"
+        placeholder="Pose ta question au Coach (ex : comment éviter de perdre mes pièces ?)…"
+        costNote="1 requête IA par message"
+        suggestions={[
+          'Comment corriger mon plus gros défaut ?',
+          'Quelles astuces simples pour mes prochaines parties ?',
+          'Pourquoi je perds dans mes dernières parties ?',
+          'Comment mieux jouer mes ouvertures ?',
+        ]}
+        hasGeminiKey={Boolean(settings?.hasGeminiKey)}
+        onOpenSettings={onOpenSettings}
+      />
+    </section>
+  );
+
   // ==========================================
   // Vue 1 : Lancement d'analyse simple & guidé
   // ==========================================
@@ -512,6 +550,8 @@ export function CoachHomeView({
             </div>
           </div>
         )}
+
+        {!isRunning && mainCoachChatCard}
       </div>
     );
   }
@@ -692,6 +732,9 @@ export function CoachHomeView({
           </div>
         </div>
       </section>
+
+      {/* Discussion directe avec le Coach sur tes parties et ton style */}
+      {mainCoachChatCard}
 
       {/* Problèmes principaux à corriger */}
       {report && report.recurringWeaknesses.length > 0 ? (
@@ -886,7 +929,7 @@ export function CoachHomeView({
           className="collapse-toggle"
           onClick={() => setShowDetailedStats((v) => !v)}
         >
-          <span>Voir les stats détaillées (phases de jeu, gestion du temps, ouvertures &amp; questions)</span>
+          <span>Voir les stats détaillées (phases de jeu, gestion du temps, ouvertures)</span>
           {showDetailedStats ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
         </button>
 
@@ -971,22 +1014,6 @@ export function CoachHomeView({
                 </div>
               </div>
             )}
-
-            <div className="chess-card">
-              <h3 style={{ marginBottom: 10 }}>Poser une question au Coach sur ces parties</h3>
-              <CoachChat
-                scopeType="session"
-                scopeId={activeSession.id}
-                contextLabel={`Session de ${activeSession.gameCount} parties`}
-                suggestions={[
-                  'Quel est mon plus gros défaut à corriger en priorité ?',
-                  'Est-ce que je joue trop vite mes coups ?',
-                  'Quoi travailler en premier pour gagner plus de parties ?',
-                ]}
-                hasGeminiKey={Boolean(settings?.hasGeminiKey)}
-                onOpenSettings={onOpenSettings}
-              />
-            </div>
           </div>
         )}
       </div>

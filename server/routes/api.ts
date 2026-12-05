@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
-import type { AnalysisFilters, AppSettings, PuzzleStatus } from '../../shared/types.js';
+import type { AnalysisFilters, AppSettings, ChatScopeType, PuzzleStatus } from '../../shared/types.js';
 import {
   addChatMessage,
   clearChatMessages,
   deleteSession,
   deleteSetting,
   getGameById,
+  getLatestSessionReport,
   getMoveExplanationsForGame,
   getProgressionData,
   getPuzzleById,
@@ -14,6 +15,7 @@ import {
   getStoredPreferences,
   listChatMessages,
   listPuzzles,
+  listRecentAnalyzedGames,
   listSessions,
   recordPuzzleAttempt,
   saveMoveExplanation,
@@ -28,12 +30,19 @@ import {
 } from '../services/analyzer.js';
 import { fetchPlayerProfile } from '../services/chesscom.js';
 import {
+  buildCoachProfileContext,
   chatWithCoachGemini,
   explainMoveWithGemini,
   explainPuzzleWithGemini,
   generateSessionReport,
   resolveGeminiConfig,
 } from '../services/gemini.js';
+import { computeSessionStats } from '../services/stats.js';
+
+function parseChatScopeType(raw: unknown): ChatScopeType {
+  if (raw === 'session' || raw === 'coach') return raw;
+  return 'game';
+}
 import { detectStockfishEngine } from '../services/stockfish.js';
 
 export const apiRouter = express.Router();
@@ -354,7 +363,7 @@ apiRouter.post('/puzzles/:id/explain', async (req: Request, res: Response) => {
 });
 
 apiRouter.get('/chat', (req: Request, res: Response) => {
-  const scopeType = req.query.scopeType === 'session' ? 'session' : 'game';
+  const scopeType = parseChatScopeType(req.query.scopeType);
   const scopeId = String(req.query.scopeId ?? '');
   if (!scopeId) {
     res.status(400).json({ error: 'scopeId requis.' });
@@ -366,14 +375,13 @@ apiRouter.get('/chat', (req: Request, res: Response) => {
 apiRouter.post('/chat', async (req: Request, res: Response) => {
   try {
     const body = req.body as {
-      scopeType?: 'game' | 'session';
+      scopeType?: ChatScopeType;
       scopeId?: string;
       ply?: number | null;
       message?: string;
     };
 
-    const scopeType: 'game' | 'session' =
-      body.scopeType === 'session' ? 'session' : 'game';
+    const scopeType = parseChatScopeType(body.scopeType);
     const scopeId = (body.scopeId ?? '').trim();
     const userMessage = (body.message ?? '').trim();
     const ply = typeof body.ply === 'number' ? body.ply : null;
@@ -387,18 +395,42 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
 
     let gameDetail;
     let sessionContext: string | undefined;
+    let coachProfileContext: string | undefined;
+    let playerElo: number | undefined;
+
     if (scopeType === 'game') {
       gameDetail = getGameById(scopeId) ?? undefined;
       if (!gameDetail) {
         res.status(404).json({ error: 'Partie introuvable pour ce chat.' });
         return;
       }
+    } else if (scopeType === 'coach') {
+      const recentGames = listRecentAnalyzedGames(scopeId, 20);
+      const stats = computeSessionStats(recentGames);
+      const latest = getLatestSessionReport(scopeId);
+      const puzzles = listPuzzles({ status: 'all' });
+      const prefs = getStoredPreferences();
+      const targetUser =
+        scopeId.toLowerCase() === 'general'
+          ? prefs.defaultUsername || latest?.username || undefined
+          : scopeId;
+      const profileCtx = buildCoachProfileContext({
+        username: targetUser,
+        games: recentGames,
+        stats,
+        latestReport: latest?.report ?? null,
+        puzzles,
+        notationStyle: prefs.notationStyle,
+      });
+      coachProfileContext = profileCtx.contextText;
+      playerElo = profileCtx.playerElo;
     } else {
       const session = getSessionById(scopeId);
       if (!session) {
         res.status(404).json({ error: 'Session introuvable pour ce chat.' });
         return;
       }
+      playerElo = session.avgElo;
       sessionContext = JSON.stringify({
         username: session.username,
         avgElo: session.avgElo,
@@ -412,6 +444,8 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
       game: gameDetail,
       ply,
       sessionSummaryContext: sessionContext,
+      coachProfileContext,
+      playerElo,
       history,
       userMessage,
     });
@@ -447,7 +481,7 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
 });
 
 apiRouter.delete('/chat', (req: Request, res: Response) => {
-  const scopeType = req.query.scopeType === 'session' ? 'session' : 'game';
+  const scopeType = parseChatScopeType(req.query.scopeType);
   const scopeId = String(req.query.scopeId ?? '');
   if (!scopeId) {
     res.status(400).json({ error: 'scopeId requis.' });

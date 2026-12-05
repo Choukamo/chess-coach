@@ -5,6 +5,7 @@ import type {
   AnalyzedGameDetail,
   AnalyzedGameSummary,
   ChatMessage,
+  ChatScopeType,
   CoachingReport,
   CoachingStyle,
   NotationStyle,
@@ -459,6 +460,40 @@ export function getGameById(gameId: string): AnalyzedGameDetail | null {
   };
 }
 
+export function listRecentAnalyzedGames(
+  username?: string,
+  limit = 20
+): AnalyzedGameDetail[] {
+  const clean = (username ?? '').trim();
+  let rows: Record<string, SqlValue>[] = [];
+
+  if (clean && clean.toLowerCase() !== 'general') {
+    rows = queryAll(
+      'SELECT * FROM games WHERE LOWER(username) = LOWER(?) ORDER BY end_time DESC LIMIT ?',
+      [clean, limit]
+    );
+  }
+  if (rows.length === 0) {
+    rows = queryAll('SELECT * FROM games ORDER BY end_time DESC LIMIT ?', [limit]);
+  }
+
+  return rows.map((row) => {
+    const summary = rowToGameSummary(row);
+    let moves: AnalyzedGameDetail['moves'] = [];
+    try {
+      moves = JSON.parse(String(row.analysis_json));
+    } catch {
+      moves = [];
+    }
+    return {
+      ...summary,
+      pgn: String(row.pgn),
+      moves,
+      explanations: {},
+    };
+  });
+}
+
 // ==========================================
 // Move Explanations
 // ==========================================
@@ -611,6 +646,45 @@ export function getSessionById(sessionId: string): SessionDetail | null {
     status: row.status as SessionDetail['status'],
     errorMessage: row.error_message ? String(row.error_message) : null,
     games: gameRows.map(rowToGameSummary),
+  };
+}
+
+export function getLatestSessionReport(username?: string): {
+  username: string;
+  avgElo: number;
+  gameCount: number;
+  report: CoachingReport | null;
+} | null {
+  const clean = (username ?? '').trim();
+  let row: Record<string, SqlValue> | null = null;
+
+  if (clean && clean.toLowerCase() !== 'general') {
+    row = queryOne(
+      'SELECT * FROM sessions WHERE LOWER(username) = LOWER(?) AND report_json IS NOT NULL ORDER BY created_at DESC LIMIT 1',
+      [clean]
+    );
+    if (!row) {
+      row = queryOne(
+        'SELECT * FROM sessions WHERE LOWER(username) = LOWER(?) ORDER BY created_at DESC LIMIT 1',
+        [clean]
+      );
+    }
+  }
+  if (!row) {
+    row = queryOne(
+      'SELECT * FROM sessions WHERE report_json IS NOT NULL ORDER BY created_at DESC LIMIT 1'
+    );
+  }
+  if (!row) {
+    row = queryOne('SELECT * FROM sessions ORDER BY created_at DESC LIMIT 1');
+  }
+  if (!row) return null;
+
+  return {
+    username: String(row.username),
+    avgElo: Number(row.avg_elo),
+    gameCount: Number(row.game_count),
+    report: row.report_json ? JSON.parse(String(row.report_json)) : null,
   };
 }
 
@@ -799,14 +873,19 @@ export function savePuzzleExplanation(id: string, explanation: string): void {
 // Chat Messages
 // ==========================================
 
-export function listChatMessages(scopeType: 'game' | 'session', scopeId: string): ChatMessage[] {
+function normalizeChatScope(value: unknown): ChatScopeType {
+  if (value === 'session' || value === 'coach') return value;
+  return 'game';
+}
+
+export function listChatMessages(scopeType: ChatScopeType, scopeId: string): ChatMessage[] {
   const rows = queryAll(
     'SELECT * FROM chat_messages WHERE scope_type = ? AND scope_id = ? ORDER BY created_at ASC',
     [scopeType, scopeId]
   );
   return rows.map((r) => ({
     id: String(r.id),
-    scopeType: r.scope_type === 'session' ? 'session' : 'game',
+    scopeType: normalizeChatScope(r.scope_type),
     scopeId: String(r.scope_id),
     ply: r.ply !== null ? Number(r.ply) : null,
     role: r.role === 'assistant' ? 'assistant' : 'user',
@@ -824,7 +903,7 @@ export function addChatMessage(msg: ChatMessage): void {
   saveDb();
 }
 
-export function clearChatMessages(scopeType: 'game' | 'session', scopeId: string): void {
+export function clearChatMessages(scopeType: ChatScopeType, scopeId: string): void {
   exec('DELETE FROM chat_messages WHERE scope_type = ? AND scope_id = ?', [scopeType, scopeId]);
   saveDb();
 }

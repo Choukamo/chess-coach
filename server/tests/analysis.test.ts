@@ -4,8 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  addChatMessage,
+  clearChatMessages,
   getCachedGameByUrl,
   initDatabase,
+  listChatMessages,
   listPuzzles,
   normalizeGeminiModel,
   recordPuzzleAttempt,
@@ -14,7 +17,11 @@ import {
   upsertPuzzles,
 } from '../db/database.js';
 import { parseOpeningName, parseTimeControl } from '../services/chesscom.js';
-import { sanToFrenchNotation, sanToPlainFrench } from '../services/gemini.js';
+import {
+  buildCoachProfileContext,
+  sanToFrenchNotation,
+  sanToPlainFrench,
+} from '../services/gemini.js';
 import { extractSequentialClocks, parsePgnGame } from '../services/pgnParser.js';
 import { extractPuzzlesFromGame } from '../services/puzzles.js';
 import { computeGamePhaseStats, computeSessionStats } from '../services/stats.js';
@@ -26,7 +33,7 @@ import {
   StockfishEngine,
   winPctForColor,
 } from '../services/stockfish.js';
-import type { AnalyzedGameDetail, AnalyzedMove } from '../../shared/types.js';
+import type { AnalyzedGameDetail, AnalyzedMove, CoachingReport } from '../../shared/types.js';
 
 test('PGN sequential clock extraction survives threefold position repetitions', () => {
   const repeatedPgn = `[Event "Live Chess"]
@@ -268,4 +275,214 @@ test('sanToPlainFrench converts SAN moves to plain beginner French names', () =>
   assert.equal(sanToPlainFrench('O-O-O'), 'Grand roque');
   assert.equal(sanToPlainFrench('Qxf7#'), 'Dame prend en f7 (mat)');
   assert.equal(sanToPlainFrench('e8=Q'), 'Pion en e8 (Dame)');
+});
+
+test('buildCoachProfileContext formats recent games, puzzle themes, and plain-French moves (plus empty fallback)', () => {
+  const emptyStats = computeSessionStats([]);
+  const emptyCtx = buildCoachProfileContext({
+    username: 'Choukamo',
+    games: [],
+    stats: emptyStats,
+    latestReport: null,
+    puzzles: [],
+    notationStyle: 'plain_french',
+  });
+  assert.equal(emptyCtx.playerElo, 900);
+  assert.ok(emptyCtx.contextText.includes('Aucune partie Chess.com'));
+
+  const moves: AnalyzedMove[] = [
+    {
+      ply: 10,
+      moveNumber: 5,
+      color: 'w',
+      san: 'Qd2',
+      uci: 'd1d2',
+      from: 'd1',
+      to: 'd2',
+      fenBefore: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 4',
+      fenAfter: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPQ1PPP/RNB1K2R b KQkq - 3 4',
+      phase: 'opening',
+      evalBeforeCp: 80,
+      evalAfterCp: -320,
+      mateBefore: null,
+      mateAfter: null,
+      winPctBefore: 60,
+      winPctAfter: 20,
+      winPctLoss: 40,
+      accuracy: 15,
+      bestMoveUci: 'f3g5',
+      bestMoveSan: 'Ng5',
+      pvUci: ['f3g5', 'g8h6'],
+      pvSan: ['Ng5', 'Nh6'],
+      secondBestEvalCp: 10,
+      secondBestMate: null,
+      classification: 'blunder',
+      isMissedWin: false,
+      clockSeconds: 280,
+      timeSpentSeconds: 1.5,
+      isZeitnot: false,
+      isImpulsiveBlunder: true,
+      isPlayerMove: true,
+    },
+    {
+      ply: 14,
+      moveNumber: 7,
+      color: 'w',
+      san: 'O-O',
+      uci: 'e1g1',
+      from: 'e1',
+      to: 'g1',
+      fenBefore: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 4',
+      fenAfter: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 3 4',
+      phase: 'middlegame',
+      evalBeforeCp: 90,
+      evalAfterCp: -90,
+      mateBefore: null,
+      mateAfter: null,
+      winPctBefore: 56,
+      winPctAfter: 38,
+      winPctLoss: 18,
+      accuracy: 45,
+      bestMoveUci: 'e2e4',
+      bestMoveSan: 'e4',
+      pvUci: ['e2e4'],
+      pvSan: ['e4'],
+      secondBestEvalCp: 20,
+      secondBestMate: null,
+      classification: 'mistake',
+      isMissedWin: false,
+      clockSeconds: 240,
+      timeSpentSeconds: 6,
+      isZeitnot: false,
+      isImpulsiveBlunder: false,
+      isPlayerMove: true,
+    },
+  ];
+
+  const sampleGame: AnalyzedGameDetail = {
+    id: 'game-ctx-1',
+    url: 'https://www.chess.com/game/live/123456',
+    endTime: 1796000000,
+    timeControl: '5 min',
+    timeClass: 'blitz',
+    baseSeconds: 300,
+    incrementSeconds: 0,
+    rated: true,
+    eco: 'C50',
+    openingName: 'Italian Game',
+    whiteUsername: 'Choukamo',
+    blackUsername: 'RivalPlayer',
+    whiteElo: 1150,
+    blackElo: 1140,
+    playerColor: 'w',
+    playerElo: 1150,
+    opponentUsername: 'RivalPlayer',
+    opponentElo: 1140,
+    playerOutcome: 'loss',
+    resultText: '0-1',
+    termination: 'RivalPlayer won by checkmate',
+    totalPlies: 14,
+    playerAccuracy: 62.5,
+    chessComAccuracy: null,
+    blunders: 1,
+    mistakes: 1,
+    inaccuracies: 0,
+    missedWins: 0,
+    avgTimeSpent: 3.7,
+    zeitnotBlunders: 0,
+    impulsiveBlunders: 1,
+    analysisDepth: 10,
+    phaseStats: computeGamePhaseStats(moves),
+    analyzedAt: Date.now(),
+    pgn: '',
+    moves,
+    explanations: {},
+  };
+
+  const stats = computeSessionStats([sampleGame]);
+  const puzzles = extractPuzzlesFromGame(sampleGame, moves);
+  const report: CoachingReport = {
+    summary: 'Tu joues vite en début de partie.',
+    strengths: ['Bonne énergie offensive'],
+    recurringWeaknesses: [
+      {
+        title: 'Pièces laissées sans défense',
+        severity: 'high',
+        frequency: 'Fréquent',
+        explanation: 'Tu avances trop vite.',
+        actionableTip: 'Vérifie tes pièces avant de jouer.',
+        exampleRefs: [],
+      },
+    ],
+    phaseAnalysis: {
+      opening: 'Correcte',
+      middlegame: 'Attention aux gaffes',
+      endgame: 'Peu testée',
+    },
+    timeManagementFeedback: 'Prends quelques secondes de plus.',
+    openingRecommendations: [],
+    trainingPlan: [],
+    keyMomentExplanations: {},
+    generatedAt: Date.now(),
+    modelUsed: 'gemini-3.5-flash-lite',
+    coachingStyle: 'pedagogue',
+  };
+
+  const ctx = buildCoachProfileContext({
+    username: 'Choukamo',
+    games: [sampleGame],
+    stats,
+    latestReport: report,
+    puzzles,
+    notationStyle: 'plain_french',
+  });
+
+  assert.equal(ctx.playerElo, 1150);
+  assert.ok(ctx.contextText.includes('Italian Game'));
+  assert.ok(ctx.contextText.includes('RivalPlayer'));
+  assert.ok(ctx.contextText.includes("THÈMES D'ERREURS RÉCURRENTS (PUZZLES)"));
+  assert.ok(ctx.contextText.includes('Dame en d2'));
+  assert.ok(ctx.contextText.includes('Cavalier en g5'));
+  assert.ok(ctx.contextText.includes('Petit roque'));
+  assert.ok(ctx.contextText.includes('Pion en e4'));
+  assert.ok(!ctx.contextText.includes('Qd2'));
+  assert.ok(!ctx.contextText.includes('Ng5'));
+  assert.ok(!ctx.contextText.includes('O-O'));
+});
+
+test('chat_messages persists and clears coach scope conversations in SQLite', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chess-coach-chat-'));
+  const dbPath = path.join(tmpDir, 'chat.sqlite');
+  resetDbForTests();
+  await initDatabase(dbPath);
+
+  addChatMessage({
+    id: 'msg-1',
+    scopeType: 'coach',
+    scopeId: 'choukamo',
+    ply: null,
+    role: 'user',
+    content: 'Comment éviter de perdre mes pièces ?',
+    createdAt: 1000,
+  });
+  addChatMessage({
+    id: 'msg-2',
+    scopeType: 'coach',
+    scopeId: 'choukamo',
+    ply: null,
+    role: 'assistant',
+    content: 'Vérifie toujours les attaques adverses avant de bouger.',
+    createdAt: 1001,
+  });
+
+  const saved = listChatMessages('coach', 'choukamo');
+  assert.equal(saved.length, 2);
+  assert.equal(saved[0].scopeType, 'coach');
+  assert.equal(saved[1].role, 'assistant');
+
+  clearChatMessages('coach', 'choukamo');
+  assert.equal(listChatMessages('coach', 'choukamo').length, 0);
+
+  resetDbForTests();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
