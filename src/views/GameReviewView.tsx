@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
 import {
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Eye,
   FlipVertical2,
-  Sparkles,
+  RotateCcw,
 } from 'lucide-react';
 import type { Arrow } from 'react-chessboard';
 import {
@@ -25,6 +27,7 @@ import type {
   SessionDetail,
 } from '../../shared/types';
 import { ChessboardPanel } from '../components/ChessboardPanel';
+import { CoachAvatar } from '../components/CoachAvatar';
 import { CoachChat } from '../components/CoachChat';
 import { EvalBar } from '../components/EvalBar';
 import { api } from '../utils/api';
@@ -32,7 +35,6 @@ import {
   classificationBadgeClass,
   formatClassificationLabel,
   formatClock,
-  formatEval,
   formatOutcomeLabel,
   formatPhaseLabel,
   formatSan,
@@ -49,6 +51,38 @@ interface GameReviewViewProps {
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
+function buildFallbackCoachText(
+  move: AnalyzedMove | null,
+  notationStyle: 'international' | 'french'
+): string {
+  if (!move) {
+    return 'Utilise les boutons « Erreur suivante → » pour passer directement aux moments importants de la partie.';
+  }
+  const played = formatSan(move.san, notationStyle);
+  const best = formatSan(move.bestMoveSan, notationStyle);
+  const isErr =
+    move.classification === 'blunder' ||
+    move.classification === 'mistake' ||
+    move.classification === 'inaccuracy' ||
+    move.isMissedWin;
+
+  if (!isErr || !best || move.uci === move.bestMoveUci) {
+    if (move.classification === 'book') {
+      return `Coup classique d’ouverture (${played}). Tu développes tes pièces tranquillement.`;
+    }
+    return `Bien joué ! ${played} est un très bon coup dans cette position.`;
+  }
+
+  const speedHint = move.isImpulsiveBlunder
+    ? ` (joué en seulement ${move.timeSpentSeconds}s : prends quelques secondes pour vérifier ce que menace l’adversaire !)`
+    : '';
+
+  if (move.isMissedWin) {
+    return `Ici, avec ${played}, tu avais une belle occasion de prendre l’avantage. Le meilleur coup était ${best}${speedHint}. Clique sur « Voir le meilleur coup » juste en dessous pour le visualiser sur l’échiquier.`;
+  }
+  return `Ton coup ${played} a mis ta position en difficulté${speedHint}. À la place, le Coach te conseillait ${best}. Clique sur « Voir le meilleur coup » pour comparer sur l’échiquier.`;
+}
+
 export function GameReviewView({
   activeSession,
   selectedGameId,
@@ -61,19 +95,21 @@ export function GameReviewView({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+
   const [ply, setPly] = useState(selectedPly);
   const [flipped, setFlipped] = useState(false);
-  const [rightTab, setRightTab] = useState<'moves' | 'chat' | 'stats'>('moves');
+  const [previewBestMove, setPreviewBestMove] = useState(false);
+  const [panelView, setPanelView] = useState<'coach' | 'moves'>('coach');
   const [explainingPly, setExplainingPly] = useState<number | null>(null);
   const [explainError, setExplainError] = useState<string | null>(null);
+  const autoExplainedRef = useRef<Set<string>>(new Set());
 
   const notationStyle = settings?.notationStyle ?? 'international';
-
-  const targetGameId =
-    selectedGameId ?? activeSession?.games[0]?.id ?? null;
+  const targetGameId = selectedGameId ?? activeSession?.games[0]?.id ?? null;
 
   useEffect(() => {
     setPly(selectedPly);
+    setPreviewBestMove(false);
   }, [selectedPly, targetGameId]);
 
   useEffect(() => {
@@ -92,6 +128,20 @@ export function GameReviewView({
         if (!active) return;
         setGame(g);
         setFlipped(false);
+        setPreviewBestMove(false);
+        // Auto-jump to first real mistake if arriving at ply 0
+        if (selectedPly === 0) {
+          const firstErr = g.moves.find(
+            (m) =>
+              m.isPlayerMove &&
+              (m.classification === 'blunder' ||
+                m.classification === 'mistake' ||
+                m.isMissedWin)
+          );
+          if (firstErr) {
+            setPly(firstErr.ply);
+          }
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -106,6 +156,58 @@ export function GameReviewView({
     };
   }, [targetGameId, reloadNonce]);
 
+  const currentMove: AnalyzedMove | null = useMemo(() => {
+    if (!game || ply <= 0) return null;
+    return game.moves[ply - 1] ?? null;
+  }, [game, ply]);
+
+  // Proactive auto-explanation with Gemini when landing on an unexplained player mistake
+  useEffect(() => {
+    if (!game || !currentMove || !settings?.hasGeminiKey) return;
+    if (!currentMove.isPlayerMove) return;
+    const isImportant =
+      currentMove.classification === 'blunder' ||
+      currentMove.classification === 'mistake' ||
+      currentMove.isMissedWin;
+    if (!isImportant) return;
+    if (game.explanations[currentMove.ply]) return;
+
+    const cacheKey = `${game.id}:${currentMove.ply}`;
+    if (autoExplainedRef.current.has(cacheKey)) return;
+    autoExplainedRef.current.add(cacheKey);
+
+    let active = true;
+    setExplainingPly(currentMove.ply);
+    setExplainError(null);
+    api
+      .explainMove(game.id, currentMove.ply)
+      .then((res) => {
+        if (!active) return;
+        setGame((prev) =>
+          prev
+            ? {
+                ...prev,
+                explanations: {
+                  ...prev.explanations,
+                  [currentMove.ply]: res.explanation,
+                },
+              }
+            : prev
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        setExplainError(err instanceof Error ? err.message : 'Erreur Gemini.');
+      })
+      .finally(() => {
+        if (active) setExplainingPly(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [game?.id, currentMove?.ply, settings?.hasGeminiKey]);
+
   // Keyboard navigation
   useEffect(() => {
     if (!game) return;
@@ -114,15 +216,19 @@ export function GameReviewView({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
+        setPreviewBestMove(false);
         setPly((p) => Math.max(0, p - 1));
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
+        setPreviewBestMove(false);
         setPly((p) => Math.min(game.moves.length, p + 1));
       } else if (e.key === 'Home') {
         e.preventDefault();
+        setPreviewBestMove(false);
         setPly(0);
       } else if (e.key === 'End') {
         e.preventDefault();
+        setPreviewBestMove(false);
         setPly(game.moves.length);
       }
     };
@@ -130,14 +236,32 @@ export function GameReviewView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [game]);
 
-  const currentMove: AnalyzedMove | null = useMemo(() => {
-    if (!game || ply <= 0) return null;
-    return game.moves[ply - 1] ?? null;
-  }, [game, ply]);
+  const bestMoveFen = useMemo(() => {
+    if (!previewBestMove || !currentMove || currentMove.bestMoveUci.length < 4) return null;
+    try {
+      const c = new Chess(currentMove.fenBefore);
+      const m = c.move({
+        from: currentMove.bestMoveUci.slice(0, 2),
+        to: currentMove.bestMoveUci.slice(2, 4),
+        promotion: currentMove.bestMoveUci.length > 4 ? currentMove.bestMoveUci[4] : undefined,
+      });
+      return m ? c.fen() : null;
+    } catch {
+      return null;
+    }
+  }, [previewBestMove, currentMove]);
 
-  const currentFen = currentMove ? currentMove.fenAfter : START_FEN;
-  const currentEvalCp = currentMove ? currentMove.evalAfterCp : 20;
-  const currentMate = currentMove ? currentMove.mateAfter : null;
+  const currentFen = bestMoveFen ?? (currentMove ? currentMove.fenAfter : START_FEN);
+  const currentEvalCp = previewBestMove
+    ? currentMove?.evalBeforeCp ?? 20
+    : currentMove
+      ? currentMove.evalAfterCp
+      : 20;
+  const currentMate = previewBestMove
+    ? currentMove?.mateBefore ?? null
+    : currentMove
+      ? currentMove.mateAfter
+      : null;
 
   const baseOrientation: 'white' | 'black' =
     game?.playerColor === 'b' ? 'black' : 'white';
@@ -147,60 +271,70 @@ export function GameReviewView({
       : 'white'
     : baseOrientation;
 
+  const isErrorMove = Boolean(
+    currentMove &&
+      (currentMove.classification === 'blunder' ||
+        currentMove.classification === 'mistake' ||
+        currentMove.classification === 'inaccuracy' ||
+        currentMove.isMissedWin)
+  );
+
   const arrows: Arrow[] = useMemo(() => {
     if (!currentMove) return [];
     const list: Arrow[] = [];
-    const isErrorMove =
-      currentMove.classification === 'blunder' ||
-      currentMove.classification === 'mistake' ||
-      currentMove.classification === 'inaccuracy';
-
-    if (isErrorMove && currentMove.bestMoveUci.length >= 4) {
+    if (previewBestMove && currentMove.bestMoveUci.length >= 4) {
       list.push({
         startSquare: currentMove.bestMoveUci.slice(0, 2),
         endSquare: currentMove.bestMoveUci.slice(2, 4),
-        color: 'rgba(37, 95, 62, 0.88)',
+        color: 'rgba(129, 182, 76, 0.92)',
+      });
+      return list;
+    }
+    if (isErrorMove && currentMove.bestMoveUci.length >= 4 && currentMove.uci !== currentMove.bestMoveUci) {
+      list.push({
+        startSquare: currentMove.bestMoveUci.slice(0, 2),
+        endSquare: currentMove.bestMoveUci.slice(2, 4),
+        color: 'rgba(129, 182, 76, 0.9)',
       });
       list.push({
         startSquare: currentMove.from,
         endSquare: currentMove.to,
-        color: 'rgba(197, 59, 43, 0.72)',
+        color: 'rgba(250, 65, 45, 0.78)',
       });
     }
     return list;
-  }, [currentMove]);
+  }, [currentMove, previewBestMove, isErrorMove]);
 
   const highlightSquares = useMemo(() => {
     if (!currentMove) return {};
+    if (previewBestMove && currentMove.bestMoveUci.length >= 4) {
+      return {
+        [currentMove.bestMoveUci.slice(0, 2)]: { backgroundColor: 'rgba(129, 182, 76, 0.35)' },
+        [currentMove.bestMoveUci.slice(2, 4)]: { backgroundColor: 'rgba(129, 182, 76, 0.5)' },
+      };
+    }
     return {
-      [currentMove.from]: { backgroundColor: 'rgba(218, 179, 75, 0.32)' },
-      [currentMove.to]: { backgroundColor: 'rgba(218, 179, 75, 0.45)' },
+      [currentMove.from]: { backgroundColor: 'rgba(245, 246, 130, 0.42)' },
+      [currentMove.to]: { backgroundColor: 'rgba(245, 246, 130, 0.56)' },
     };
-  }, [currentMove]);
+  }, [currentMove, previewBestMove]);
 
   const evalChartData = useMemo(() => {
     if (!game) return [];
     return game.moves.map((m) => {
-      const capped = m.mateAfter !== null
-        ? m.mateAfter > 0
-          ? 8
-          : -8
-        : Math.max(-8, Math.min(8, Math.round((m.evalAfterCp / 100) * 10) / 10));
-      return {
-        ply: m.ply,
-        label: `${m.moveNumber}${m.color === 'w' ? '.' : '...'}${formatSan(m.san, notationStyle)}`,
-        eval: capped,
-      };
+      const capped =
+        m.mateAfter !== null
+          ? m.mateAfter > 0
+            ? 8
+            : -8
+          : Math.max(-8, Math.min(8, Math.round((m.evalAfterCp / 100) * 10) / 10));
+      return { ply: m.ply, eval: capped };
     });
-  }, [game, notationStyle]);
+  }, [game]);
 
   const movePairs = useMemo(() => {
     if (!game) return [];
-    const pairs: Array<{
-      moveNumber: number;
-      white?: AnalyzedMove;
-      black?: AnalyzedMove;
-    }> = [];
+    const pairs: Array<{ moveNumber: number; white?: AnalyzedMove; black?: AnalyzedMove }> = [];
     for (let i = 0; i < game.moves.length; i += 2) {
       pairs.push({
         moveNumber: Math.floor(i / 2) + 1,
@@ -216,42 +350,16 @@ export function GameReviewView({
     return game.moves.filter(
       (m) =>
         m.isPlayerMove &&
-        (m.classification === 'blunder' ||
-          m.classification === 'mistake' ||
-          m.isMissedWin)
+        (m.classification === 'blunder' || m.classification === 'mistake' || m.isMissedWin)
     );
   }, [game]);
 
-  const handleExplainMove = async (targetPly: number) => {
-    if (!game) return;
-    setExplainingPly(targetPly);
-    setExplainError(null);
-    try {
-      const res = await api.explainMove(game.id, targetPly);
-      setGame((prev) =>
-        prev
-          ? {
-              ...prev,
-              explanations: {
-                ...prev.explanations,
-                [targetPly]: res.explanation,
-              },
-            }
-          : prev
-      );
-    } catch (err) {
-      setExplainError(err instanceof Error ? err.message : 'Erreur Gemini.');
-    } finally {
-      setExplainingPly(null);
-    }
-  };
-
   if (!activeSession || activeSession.games.length === 0) {
     return (
-      <div className="paper-card empty-state">
+      <div className="chess-card empty-state">
         <h2>Aucune partie chargée</h2>
         <p>
-          Analyse d’abord tes parties dans l’onglet « Analyser » pour ouvrir l’échiquier interactif.
+          Lance d’abord une analyse dans « Mon Coach » pour revoir tes vraies erreurs sur l’échiquier.
         </p>
       </div>
     );
@@ -261,11 +369,7 @@ export function GameReviewView({
     return (
       <div className="banner error">
         <span>{loadError}</span>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => setReloadNonce((n) => n + 1)}
-        >
+        <button type="button" className="btn btn-sm" onClick={() => setReloadNonce((n) => n + 1)}>
           Réessayer
         </button>
       </div>
@@ -274,8 +378,8 @@ export function GameReviewView({
 
   if ((loading || targetGameId) && !game) {
     return (
-      <div className="paper-card empty-state">
-        <p>Chargement de la partie et des évaluations Stockfish…</p>
+      <div className="chess-card empty-state">
+        <p>Chargement de la partie…</p>
       </div>
     );
   }
@@ -300,68 +404,74 @@ export function GameReviewView({
     ? { name: game.whiteUsername, elo: game.whiteElo, color: 'w' as const, clock: whiteClock }
     : { name: game.blackUsername, elo: game.blackElo, color: 'b' as const, clock: blackClock };
 
-  const activeExplanation = currentMove ? game.explanations[currentMove.ply] : undefined;
+  const currentErrIdx = currentMove
+    ? keyMoments.findIndex((km) => km.ply === currentMove.ply)
+    : -1;
+  const prevErr =
+    [...keyMoments].reverse().find((km) => km.ply < ply) ?? null;
+  const nextErr =
+    keyMoments.find((km) => km.ply > ply) ?? null;
+
+  const gameIdxInSession = activeSession.games.findIndex((g) => g.id === game.id);
+  const nextGame =
+    gameIdxInSession >= 0 && gameIdxInSession < activeSession.games.length - 1
+      ? activeSession.games[gameIdxInSession + 1]
+      : null;
+
+  const aiExplanation = currentMove ? game.explanations[currentMove.ply] : undefined;
+  const isExplainingNow = Boolean(currentMove && explainingPly === currentMove.ply);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <header className="page-header" style={{ marginBottom: 0 }}>
         <div>
           <h1>
             {game.whiteUsername} vs {game.blackUsername}
           </h1>
           <p className="page-subtitle">
-            {game.openingName} · {game.timeControl} ·{' '}
-            <strong>{formatOutcomeLabel(game.playerOutcome)}</strong> ({game.playerAccuracy}% précision,{' '}
-            {game.blunders} gaffe{game.blunders > 1 ? 's' : ''})
+            {game.openingName} · <strong>{formatOutcomeLabel(game.playerOutcome)}</strong> ·{' '}
+            {game.playerAccuracy}% de précision
           </p>
         </div>
 
         <select
           className="select"
-          style={{ width: 'auto', minWidth: 270 }}
+          style={{ width: 'auto', minWidth: 250 }}
           value={game.id}
           onChange={(e) => onSelectGame(e.target.value, 0)}
           aria-label="Sélectionner une partie"
         >
           {!activeSession.games.some((g) => g.id === game.id) && (
             <option value={game.id}>
-              Puzzle · {formatOutcomeLabel(game.playerOutcome)} vs {game.opponentUsername} ({game.playerAccuracy}%)
+              {formatOutcomeLabel(game.playerOutcome)} vs {game.opponentUsername} ({game.playerAccuracy}%)
             </option>
           )}
           {activeSession.games.map((g, idx) => (
             <option key={g.id} value={g.id}>
-              #{idx + 1} · {formatOutcomeLabel(g.playerOutcome)} vs {g.opponentUsername} ({g.playerAccuracy}%)
+              Partie #{idx + 1} · {formatOutcomeLabel(g.playerOutcome)} vs {g.opponentUsername} ({g.blunders} gaffe{g.blunders > 1 ? 's' : ''})
             </option>
           ))}
         </select>
       </header>
 
       <div className="review-layout">
-        {/* Left: Board + EvalBar + Clocks + Eval Curve */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {/* Left: Chess.com Green Board + EvalBar + Controls + Eval Curve */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           <div className="player-strip">
             <span className="player-strip-name">
               <span className={`color-square ${topPlayer.color}`} />
               <span>{topPlayer.name}</span>
-              <span className="mono" style={{ color: 'var(--ink-muted)', fontWeight: 400 }}>
+              <span className="mono" style={{ color: 'var(--ink-muted)', fontWeight: 500 }}>
                 ({topPlayer.elo})
               </span>
             </span>
-            <span
-              className={`clock-pill ${
-                topPlayer.clock !== null && topPlayer.clock < 30 ? 'low' : ''
-              }`}
-            >
+            <span className={`clock-pill ${topPlayer.clock !== null && topPlayer.clock < 30 ? 'low' : ''}`}>
               {formatClock(topPlayer.clock)}
             </span>
           </div>
 
           <div className="board-stage">
-            <EvalBar
-              evalCp={currentEvalCp}
-              mate={currentMate}
-              orientation={orientation}
-            />
+            <EvalBar evalCp={currentEvalCp} mate={currentMate} orientation={orientation} />
             <div className="board-container">
               <ChessboardPanel
                 boardId={`review-board-${game.id}`}
@@ -378,15 +488,11 @@ export function GameReviewView({
             <span className="player-strip-name">
               <span className={`color-square ${bottomPlayer.color}`} />
               <span>{bottomPlayer.name}</span>
-              <span className="mono" style={{ color: 'var(--ink-muted)', fontWeight: 400 }}>
+              <span className="mono" style={{ color: 'var(--ink-muted)', fontWeight: 500 }}>
                 ({bottomPlayer.elo})
               </span>
             </span>
-            <span
-              className={`clock-pill ${
-                bottomPlayer.clock !== null && bottomPlayer.clock < 30 ? 'low' : ''
-              }`}
-            >
+            <span className={`clock-pill ${bottomPlayer.clock !== null && bottomPlayer.clock < 30 ? 'low' : ''}`}>
               {formatClock(bottomPlayer.clock)}
             </span>
           </div>
@@ -396,36 +502,48 @@ export function GameReviewView({
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => setPly(0)}
+                onClick={() => {
+                  setPreviewBestMove(false);
+                  setPly(0);
+                }}
                 disabled={ply === 0}
-                title="Début (Home)"
+                title="Début"
               >
                 <ChevronsLeft size={16} />
               </button>
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => setPly((p) => Math.max(0, p - 1))}
+                onClick={() => {
+                  setPreviewBestMove(false);
+                  setPly((p) => Math.max(0, p - 1));
+                }}
                 disabled={ply === 0}
-                title="Coup précédent (←)"
+                title="Coup précédent"
               >
                 <ChevronLeft size={16} />
               </button>
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => setPly((p) => Math.min(game.moves.length, p + 1))}
+                onClick={() => {
+                  setPreviewBestMove(false);
+                  setPly((p) => Math.min(game.moves.length, p + 1));
+                }}
                 disabled={ply >= game.moves.length}
-                title="Coup suivant (→)"
+                title="Coup suivant"
               >
                 <ChevronRight size={16} />
               </button>
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => setPly(game.moves.length)}
+                onClick={() => {
+                  setPreviewBestMove(false);
+                  setPly(game.moves.length);
+                }}
                 disabled={ply >= game.moves.length}
-                title="Fin (End)"
+                title="Fin"
               >
                 <ChevronsRight size={16} />
               </button>
@@ -441,35 +559,41 @@ export function GameReviewView({
             </button>
           </div>
 
-          {/* Eval Chart */}
-          <div className="paper-card compact">
-            <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', marginBottom: 6 }}>
-              Courbe d’évaluation (clique un point pour sauter au coup)
+          <div className="chess-card compact">
+            <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', marginBottom: 4 }}>
+              Évolution de la partie (clique sur la courbe pour te déplacer)
             </div>
-            <div style={{ width: '100%', height: 110 }}>
+            <div style={{ width: '100%', height: 92 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
                   data={evalChartData}
                   onClick={(e) => {
                     const idx = Number(e?.activeTooltipIndex);
                     if (Number.isFinite(idx) && evalChartData[idx]) {
+                      setPreviewBestMove(false);
                       setPly(evalChartData[idx].ply);
                     }
                   }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E4DDD0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                   <XAxis dataKey="ply" hide />
                   <YAxis domain={[-8, 8]} hide />
-                  <ReferenceLine y={0} stroke="#847C71" />
+                  <ReferenceLine y={0} stroke="rgba(255,255,255,0.22)" />
                   <Tooltip
-                    formatter={(v: unknown) => [`${v}`, 'Eval (pions)']}
-                    labelFormatter={(l) => `Demi-coup ${l}`}
+                    contentStyle={{
+                      background: '#262421',
+                      border: 'none',
+                      borderRadius: 8,
+                      color: '#F4F3F1',
+                    }}
+                    formatter={(v: unknown) => [`${String(v ?? '')}`, 'Avantage']}
+                    labelFormatter={(l) => `Coup ${Math.ceil(Number(l) / 2)}`}
                   />
                   <Area
                     type="monotone"
                     dataKey="eval"
-                    stroke="#255F3E"
-                    fill="rgba(37, 95, 62, 0.16)"
+                    stroke="#81B64C"
+                    fill="rgba(129, 182, 76, 0.22)"
                     strokeWidth={2}
                     isAnimationActive={false}
                   />
@@ -479,293 +603,243 @@ export function GameReviewView({
           </div>
         </div>
 
-        {/* Right: Tabs */}
-        <div className="paper-card">
-          <div className="tabs-bar">
-            <button
-              type="button"
-              className={`tab-btn ${rightTab === 'moves' ? 'active' : ''}`}
-              onClick={() => setRightTab('moves')}
-            >
-              Coups &amp; Moments clés
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${rightTab === 'chat' ? 'active' : ''}`}
-              onClick={() => setRightTab('chat')}
-            >
-              Chat Coach IA
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${rightTab === 'stats' ? 'active' : ''}`}
-              onClick={() => setRightTab('stats')}
-            >
-              Stats de la partie
-            </button>
+        {/* Right: Proactive Guided Coach Panel */}
+        <div className="chess-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div className="segmented-bar">
+              <button
+                type="button"
+                className={`segmented-btn ${panelView === 'coach' ? 'active' : ''}`}
+                onClick={() => setPanelView('coach')}
+              >
+                Coach guidé
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${panelView === 'moves' ? 'active' : ''}`}
+                onClick={() => setPanelView('moves')}
+              >
+                Tous les coups ({game.moves.length})
+              </button>
+            </div>
+
+            {keyMoments.length > 0 && (
+              <span className="mono" style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
+                {currentErrIdx >= 0
+                  ? `Erreur ${currentErrIdx + 1} / ${keyMoments.length}`
+                  : `${keyMoments.length} erreur${keyMoments.length > 1 ? 's' : ''} dans cette partie`}
+              </span>
+            )}
           </div>
 
-          {rightTab === 'moves' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {keyMoments.length > 0 && (
-                <div>
-                  <div className="section-kicker" style={{ marginBottom: 6 }}>
-                    Moments clés ({keyMoments.length})
+          {panelView === 'coach' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Moment Header */}
+              {currentMove ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className={classificationBadgeClass(currentMove.classification)}>
+                      {formatClassificationLabel(
+                        currentMove.classification,
+                        currentMove.isMissedWin
+                      )}
+                    </span>
+                    <strong style={{ fontSize: '1.05rem' }}>
+                      Coup {currentMove.moveNumber} ·{' '}
+                      <span className="mono">
+                        {previewBestMove
+                          ? `${formatSan(currentMove.bestMoveSan, notationStyle)} (conseillé)`
+                          : formatSan(currentMove.san, notationStyle)}
+                      </span>
+                    </strong>
                   </div>
-                  <div className="chip-row">
-                    {keyMoments.map((km) => (
-                      <button
-                        key={km.ply}
-                        type="button"
-                        className={`chip-btn ${ply === km.ply ? 'selected' : ''}`}
-                        style={{ padding: '4px 10px', fontSize: '0.79rem' }}
-                        onClick={() => setPly(km.ply)}
-                      >
-                        <span className="mono">
-                          {km.moveNumber}
-                          {km.color === 'w' ? '.' : '...'}
-                          {formatSan(km.san, notationStyle)}
-                        </span>{' '}
-                        ({km.isMissedWin ? 'Gain manqué' : km.classification === 'blunder' ? 'Gaffe' : 'Erreur'})
-                      </button>
-                    ))}
-                  </div>
+                  <span className="badge badge-neutral">
+                    {formatPhaseLabel(currentMove.phase)}
+                  </span>
+                </div>
+              ) : (
+                <div style={{ fontWeight: 700, fontSize: '1rem' }}>
+                  Début de la partie
                 </div>
               )}
 
-              {/* Active Move Detail Box */}
-              {currentMove ? (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-stone)',
-                    background: 'var(--bg-parchment)',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong className="mono" style={{ fontSize: '1rem' }}>
-                        {currentMove.moveNumber}
-                        {currentMove.color === 'w' ? '.' : '...'}
-                        {formatSan(currentMove.san, notationStyle)}
-                      </strong>
-                      <span className={classificationBadgeClass(currentMove.classification)}>
-                        {formatClassificationLabel(
-                          currentMove.classification,
-                          currentMove.isMissedWin
-                        )}
-                      </span>
-                      <span className="badge badge-neutral">
-                        {formatPhaseLabel(currentMove.phase)}
-                      </span>
-                    </div>
-                    <span className="mono" style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
-                      Eval {formatEval(currentMove.evalBeforeCp, currentMove.mateBefore)} →{' '}
-                      <strong>{formatEval(currentMove.evalAfterCp, currentMove.mateAfter)}</strong>
-                    </span>
-                  </div>
-
-                  {currentMove.bestMoveSan && currentMove.uci !== currentMove.bestMoveUci && (
-                    <div style={{ marginTop: 8, fontSize: '0.87rem' }}>
-                      <strong>Meilleur coup Stockfish :</strong>{' '}
-                      <span className="mono" style={{ color: 'var(--accent-felt)', fontWeight: 600 }}>
-                        {formatSan(currentMove.bestMoveSan, notationStyle)}
-                      </span>
-                      {currentMove.pvSan.length > 1 && (
-                        <span className="mono" style={{ color: 'var(--ink-secondary)', marginLeft: 8 }}>
-                          (suite :{' '}
-                          {currentMove.pvSan
-                            .slice(0, 5)
-                            .map((s) => formatSan(s, notationStyle))
-                            .join(' ')}
-                          )
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {currentMove.timeSpentSeconds !== null && (
-                    <div style={{ marginTop: 4, fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-                      Temps passé : <span className="mono">{currentMove.timeSpentSeconds}s</span>
-                      {currentMove.isImpulsiveBlunder && ' · Coup joué trop vite !'}
-                      {currentMove.isZeitnot && ' · En manque de temps (zeitnot)'}
-                    </div>
-                  )}
-
-                  {activeExplanation ? (
-                    <div
-                      style={{
-                        marginTop: 10,
-                        paddingTop: 10,
-                        borderTop: '1px solid var(--border-stone)',
-                        fontSize: '0.88rem',
-                        lineHeight: 1.55,
-                      }}
-                    >
-                      <strong style={{ color: 'var(--accent-felt)' }}>Coach Gemini : </strong>
-                      {activeExplanation}
-                    </div>
+              {/* Bulle du Coach (proactive) */}
+              <div className="coach-bubble-wrap">
+                <CoachAvatar size="md" />
+                <div className="coach-bubble">
+                  {isExplainingNow ? (
+                    <p style={{ color: '#5C564E' }}>
+                      Je regarde cette position pour te l’expliquer simplement…
+                    </p>
+                  ) : aiExplanation ? (
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{aiExplanation}</div>
                   ) : (
-                    <div style={{ marginTop: 10 }}>
+                    <p>{buildFallbackCoachText(currentMove, notationStyle)}</p>
+                  )}
+
+                  {explainError && (
+                    <p style={{ color: '#C53B2B', fontSize: '0.84rem', marginTop: 8 }}>
+                      {explainError}
+                    </p>
+                  )}
+
+                  {currentMove && isErrorMove && currentMove.bestMoveSan && currentMove.uci !== currentMove.bestMoveUci && (
+                    <div className="coach-bubble-actions">
                       <button
                         type="button"
                         className="btn btn-sm"
-                        disabled={explainingPly === currentMove.ply || !settings?.hasGeminiKey}
-                        onClick={() => void handleExplainMove(currentMove.ply)}
+                        style={{
+                          background: previewBestMove ? '#302E2B' : '#81B64C',
+                          color: '#FFFFFF',
+                        }}
+                        onClick={() => setPreviewBestMove((v) => !v)}
                       >
-                        <Sparkles size={14} />
+                        {previewBestMove ? <RotateCcw size={14} /> : <Eye size={14} />}
                         <span>
-                          {explainingPly === currentMove.ply
-                            ? 'Explication Gemini…'
-                            : settings?.hasGeminiKey
-                              ? 'Expliquer ce coup avec Gemini'
-                              : 'Configurer clé Gemini pour expliquer'}
+                          {previewBestMove
+                            ? `Revenir à mon coup (${formatSan(currentMove.san, notationStyle)})`
+                            : `Voir le meilleur coup (${formatSan(currentMove.bestMoveSan, notationStyle)})`}
                         </span>
                       </button>
-                      {explainError && (
-                        <div style={{ color: 'var(--color-blunder)', fontSize: '0.8rem', marginTop: 6 }}>
-                          {explainError}
-                        </div>
+
+                      {!settings?.hasGeminiKey && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ background: '#EFECE7', color: '#302E2B' }}
+                          onClick={onOpenSettings}
+                        >
+                          Activer l’explication IA
+                        </button>
                       )}
                     </div>
                   )}
                 </div>
-              ) : (
-                <div className="banner" style={{ fontSize: '0.86rem' }}>
-                  <span>
-                    Position initiale. Utilise les flèches du clavier (← / →) ou clique sur un coup ci-dessous.
-                  </span>
-                </div>
-              )}
+              </div>
 
-              {/* Move List */}
-              <div className="moves-scroll">
-                {movePairs.map((pair) => (
-                  <div key={pair.moveNumber} className="move-row">
-                    <div className="move-num">{pair.moveNumber}.</div>
-                    {[pair.white, pair.black].map((m, idx) =>
-                      m ? (
-                        <button
-                          key={m.ply}
-                          type="button"
-                          className={`move-cell ${ply === m.ply ? 'active' : ''}`}
-                          onClick={() => setPly(m.ply)}
-                        >
-                          <span className="mono">{formatSan(m.san, notationStyle)}</span>
-                          {(m.classification === 'blunder' ||
-                            m.classification === 'mistake' ||
-                            m.classification === 'inaccuracy' ||
-                            m.isMissedWin) && (
-                            <span
-                              className={classificationBadgeClass(m.classification)}
-                              style={{ fontSize: '0.67rem', padding: '1px 6px' }}
-                            >
-                              {m.isMissedWin
-                                ? '??!'
-                                : m.classification === 'blunder'
-                                  ? '??'
-                                  : m.classification === 'mistake'
-                                    ? '?'
-                                    : '?!'}
-                            </span>
-                          )}
-                        </button>
-                      ) : (
-                        <div key={`empty-${idx}`} />
-                      )
-                    )}
-                  </div>
-                ))}
+              {/* Guided Error Navigation */}
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ flex: 1 }}
+                  disabled={!prevErr}
+                  onClick={() => {
+                    if (prevErr) {
+                      setPreviewBestMove(false);
+                      setPly(prevErr.ply);
+                    }
+                  }}
+                >
+                  ← Erreur précédente
+                </button>
+
+                {nextErr ? (
+                  <button
+                    type="button"
+                    className="btn btn-chess"
+                    style={{ flex: 1.4 }}
+                    onClick={() => {
+                      setPreviewBestMove(false);
+                      setPly(nextErr.ply);
+                    }}
+                  >
+                    Erreur suivante →
+                  </button>
+                ) : nextGame ? (
+                  <button
+                    type="button"
+                    className="btn btn-chess"
+                    style={{ flex: 1.4 }}
+                    onClick={() => onSelectGame(nextGame.id, 0)}
+                  >
+                    Partie suivante →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-chess"
+                    style={{ flex: 1.4 }}
+                    disabled
+                  >
+                    Dernière erreur vue
+                  </button>
+                )}
+              </div>
+
+              {/* Questions toutes prêtes pour débutant */}
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-canvas)',
+                }}
+              >
+                <div className="section-kicker" style={{ marginBottom: 8 }}>
+                  Besoin de mieux comprendre ?
+                </div>
+                <CoachChat
+                  scopeType="game"
+                  scopeId={game.id}
+                  ply={ply}
+                  contextLabel={
+                    currentMove
+                      ? `coup ${currentMove.moveNumber} (${formatSan(currentMove.san, notationStyle)})`
+                      : `cette partie`
+                  }
+                  suggestions={[
+                    'Explique-moi ça encore plus simplement',
+                    'Quelle était la menace adverse ici ?',
+                    'Pourquoi le coup conseillé est-il meilleur ?',
+                    'Comment éviter cette erreur la prochaine fois ?',
+                  ]}
+                  hasGeminiKey={Boolean(settings?.hasGeminiKey)}
+                  onOpenSettings={onOpenSettings}
+                />
               </div>
             </div>
-          )}
-
-          {rightTab === 'chat' && (
-            <CoachChat
-              scopeType="game"
-              scopeId={game.id}
-              ply={ply}
-              contextLabel={
-                currentMove
-                  ? `Coup ${currentMove.moveNumber}${currentMove.color === 'w' ? '.' : '...'} ${formatSan(currentMove.san, notationStyle)} vs ${game.opponentUsername}`
-                  : `Partie vs ${game.opponentUsername} (position initiale)`
-              }
-              suggestions={[
-                'Pourquoi le coup affiché est-il bon ou mauvais ?',
-                'Quel plan suivre dans cette position ?',
-                'Quelle était la principale erreur de cette partie ?',
-              ]}
-              hasGeminiKey={Boolean(settings?.hasGeminiKey)}
-              onOpenSettings={onOpenSettings}
-            />
-          )}
-
-          {rightTab === 'stats' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Phase</th>
-                    <th>Coups</th>
-                    <th>Précision</th>
-                    <th>Impréc. / Err. / Gaffes</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(
-                    [
-                      ['Ouverture', game.phaseStats.opening],
-                      ['Milieu de jeu', game.phaseStats.middlegame],
-                      ['Finale', game.phaseStats.endgame],
-                    ] as const
-                  ).map(([label, p]) => (
-                    <tr key={label}>
-                      <td>
-                        <strong>{label}</strong>
-                      </td>
-                      <td className="mono">{p.moves}</td>
-                      <td className="mono">{p.accuracy !== null ? `${p.accuracy}%` : '—'}</td>
-                      <td className="mono">
-                        {p.inaccuracies} / {p.mistakes} / {p.blunders}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="grid-2">
-                <div className="kpi-box">
-                  <div className="kpi-label">Temps moyen / coup</div>
-                  <div className="kpi-value" style={{ fontSize: '1.3rem' }}>
-                    {game.avgTimeSpent !== null ? `${game.avgTimeSpent}s` : '—'}
-                  </div>
+          ) : (
+            <div className="moves-scroll">
+              {movePairs.map((pair) => (
+                <div key={pair.moveNumber} className="move-row">
+                  <div className="move-num">{pair.moveNumber}.</div>
+                  {[pair.white, pair.black].map((m, idx) =>
+                    m ? (
+                      <button
+                        key={m.ply}
+                        type="button"
+                        className={`move-cell ${ply === m.ply ? 'active' : ''}`}
+                        onClick={() => {
+                          setPreviewBestMove(false);
+                          setPly(m.ply);
+                          setPanelView('coach');
+                        }}
+                      >
+                        <span className="mono">{formatSan(m.san, notationStyle)}</span>
+                        {(m.classification === 'blunder' ||
+                          m.classification === 'mistake' ||
+                          m.classification === 'inaccuracy' ||
+                          m.isMissedWin) && (
+                          <span
+                            className={classificationBadgeClass(m.classification)}
+                            style={{ fontSize: '0.67rem', padding: '1px 6px' }}
+                          >
+                            {m.isMissedWin
+                              ? '??!'
+                              : m.classification === 'blunder'
+                                ? '??'
+                                : m.classification === 'mistake'
+                                  ? '?'
+                                  : '?!'}
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <div key={`empty-${idx}`} />
+                    )
+                  )}
                 </div>
-                <div className="kpi-box">
-                  <div className="kpi-label">Gaffes rapides / Zeitnot</div>
-                  <div className="kpi-value" style={{ fontSize: '1.3rem' }}>
-                    {game.impulsiveBlunders} / {game.zeitnotBlunders}
-                  </div>
-                </div>
-              </div>
-
-              <a
-                href={game.url}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-sm"
-                style={{ alignSelf: 'flex-start' }}
-              >
-                Ouvrir la partie sur Chess.com
-              </a>
+              ))}
             </div>
           )}
         </div>

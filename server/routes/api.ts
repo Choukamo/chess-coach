@@ -141,7 +141,7 @@ apiRouter.post('/analyses', (req: Request, res: Response) => {
 
   const prefs = getStoredPreferences();
   const count = Math.max(1, Math.min(50, Number(body.count) || 10));
-  const depth = Math.max(8, Math.min(18, Number(body.depth) || prefs.defaultDepth || 12));
+  const depth = Math.max(8, Math.min(18, Number(body.depth) || prefs.defaultDepth || 10));
 
   const filters: AnalysisFilters = {
     username,

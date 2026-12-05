@@ -77,85 +77,78 @@ export function CoachChat({
 
   if (!hasGeminiKey) {
     return (
-      <div className="banner warn" style={{ marginTop: 8 }}>
+      <div className="banner warn">
         <div>
-          <strong>Clé API Gemini requise pour le chat</strong>
-          <p style={{ marginTop: 4, fontSize: '0.84rem' }}>
-            Ajoutez votre clé gratuite Google AI Studio dans les Réglages pour discuter avec le coach IA de cette position.
+          <strong>Clé API Gemini requise pour poser une question</strong>
+          <p style={{ marginTop: 3, fontSize: '0.84rem' }}>
+            Ajoute ta clé gratuite Google AI Studio dans Réglages pour discuter avec le Coach.
           </p>
         </div>
         <button type="button" className="btn btn-sm btn-primary" onClick={onOpenSettings}>
-          Configurer
+          Ajouter ma clé
         </button>
       </div>
     );
   }
 
   return (
-    <div className="chat-box">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
-          paddingBottom: 8,
-          borderBottom: '1px solid var(--border-stone)',
         }}
       >
-        <span style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-          Contexte envoyé : <strong>{contextLabel}</strong>
+        <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+          Questions rapides sur {contextLabel.toLowerCase()}
         </span>
         {messages.length > 0 && (
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-sm btn-ghost"
             onClick={handleClear}
             title="Effacer la conversation"
           >
             <Trash2 size={13} />
+            <span>Effacer</span>
           </button>
         )}
       </div>
 
-      <div className="chat-messages">
-        {messages.length === 0 && (
-          <div style={{ padding: '12px 4px', color: 'var(--ink-secondary)', fontSize: '0.86rem' }}>
-            <p style={{ marginBottom: 10 }}>
-              Pose une question au coach sur {contextLabel.toLowerCase()} :
-            </p>
-            <div className="chip-row">
-              {suggestions.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className="chip-btn"
-                  style={{ fontSize: '0.79rem', textAlign: 'left' }}
-                  onClick={() => void sendMessage(s)}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {messages.map((m) => (
-          <div key={m.id} className={`chat-bubble ${m.role}`}>
-            {m.content}
-          </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 7 }}>
+        {suggestions.map((s) => (
+          <button
+            key={s}
+            type="button"
+            className="question-chip"
+            disabled={loading}
+            onClick={() => void sendMessage(s)}
+          >
+            {s}
+          </button>
         ))}
-
-        {loading && (
-          <div className="chat-bubble assistant" style={{ color: 'var(--ink-muted)' }}>
-            Le coach analyse la position et rédige sa réponse…
-          </div>
-        )}
-        <div ref={bottomRef} />
       </div>
 
+      {(messages.length > 0 || loading) && (
+        <div className="chat-messages">
+          {messages.map((m) => (
+            <div key={m.id} className={`chat-bubble ${m.role}`}>
+              {m.content}
+            </div>
+          ))}
+          {loading && (
+            <div className="chat-bubble assistant" style={{ color: 'var(--ink-secondary)' }}>
+              Le Coach réfléchit…
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+      )}
+
       {error && (
-        <div className="banner error" style={{ padding: '8px 12px', marginBottom: 8, fontSize: '0.82rem' }}>
+        <div className="banner error" style={{ padding: '8px 12px', fontSize: '0.82rem' }}>
           <span>{error}</span>
         </div>
       )}
@@ -165,14 +158,14 @@ export function CoachChat({
           e.preventDefault();
           void sendMessage();
         }}
-        style={{ display: 'flex', gap: 8, paddingTop: 8, borderTop: '1px solid var(--border-stone)' }}
+        style={{ display: 'flex', gap: 8 }}
       >
         <input
           type="text"
           className="input"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Pose ta question au coach…"
+          placeholder="Ou pose ta propre question…"
           disabled={loading}
         />
         <button

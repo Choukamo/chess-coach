@@ -1,53 +1,54 @@
 :root {
-  /* Surface & Ink Palette — Editorial Chess Study */
-  --bg-parchment: #F6F3EC;
-  --bg-paper: #FFFDF9;
-  --bg-muted: #EFE9DC;
-  --bg-subtle: #EAE3D5;
-  --border-stone: #E4DDD0;
-  --border-strong: #CFC6B4;
+  /* Chess.com Official Dark Surface Palette (sans cerclage) */
+  --bg-canvas: #302E2B;
+  --bg-sidebar: #262421;
+  --bg-surface: #262421;
+  --bg-elevated: #383531;
+  --bg-hover: #423E39;
+  --bg-input: #201E1C;
+  --bg-coach-bubble: #FFFFFF;
 
-  --ink-primary: #1B1917;
-  --ink-secondary: #5C564E;
-  --ink-muted: #847C71;
+  --divider: rgba(255, 255, 255, 0.07);
+  --ink-primary: #F4F3F1;
+  --ink-secondary: #B8B5B0;
+  --ink-muted: #8B8883;
+  --ink-dark: #1F1E1C;
 
-  /* Tournament Felt & Semantic Accents */
-  --accent-felt: #255F3E;
-  --accent-felt-hover: #1B492F;
-  --accent-felt-soft: rgba(37, 95, 62, 0.1);
-  --accent-felt-tint: #EEF5F0;
+  /* Chess.com Brand & Game Review Semantic Colors */
+  --chess-green: #81B64C;
+  --chess-green-hover: #95CC5D;
+  --chess-green-shadow: #5D8735;
+  --chess-green-soft: rgba(129, 182, 76, 0.16);
 
-  --color-blunder: #C53B2B;
-  --color-blunder-soft: #FDECE9;
-  --color-mistake: #C06C12;
-  --color-mistake-soft: #FDF3E7;
-  --color-inaccuracy: #A67C00;
-  --color-inaccuracy-soft: #FBF6E2;
-  --color-best: #2563EB;
-  --color-best-soft: #EBF2FE;
-  --color-good: #2E7D4F;
-  --color-good-soft: #ECF6F0;
-  --color-book: #7A5C38;
-  --color-book-soft: #F5EFE6;
+  --color-blunder: #FA412D;
+  --color-blunder-soft: rgba(250, 65, 45, 0.18);
+  --color-mistake: #FFA459;
+  --color-mistake-soft: rgba(255, 164, 89, 0.18);
+  --color-inaccuracy: #F7C631;
+  --color-inaccuracy-soft: rgba(247, 198, 49, 0.18);
+  --color-best: #81B64C;
+  --color-best-soft: rgba(129, 182, 76, 0.2);
+  --color-good: #96BC4B;
+  --color-good-soft: rgba(150, 188, 75, 0.18);
+  --color-book: #D5A47D;
+  --color-book-soft: rgba(213, 164, 125, 0.18);
 
-  /* Chessboard Palette (Classic Tournament Wood) */
-  --board-light: #F0D9B5;
-  --board-dark: #B58863;
+  /* Classic Tournament Green Chessboard */
+  --board-light: #EBECD0;
+  --board-dark: #739552;
 
   /* Typography */
-  --font-display: 'Fraunces', Georgia, serif;
+  --font-display: 'Montserrat', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Layout & Radii */
-  --sidebar-width: 248px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
+  /* Layout & Shadows */
+  --sidebar-width: 232px;
+  --radius-sm: 8px;
+  --radius-md: 11px;
   --radius-lg: 14px;
 
-  /* Subtle tactile shadows */
-  --shadow-paper: 0 1px 2px rgba(27, 25, 23, 0.05), 0 4px 12px rgba(27, 25, 23, 0.04);
-  --shadow-elevated: 0 8px 28px rgba(27, 25, 23, 0.12);
-
+  --shadow-card: 0 3px 12px rgba(0, 0, 0, 0.24);
+  --shadow-elevated: 0 12px 34px rgba(0, 0, 0, 0.45);
   --transition-fast: 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }

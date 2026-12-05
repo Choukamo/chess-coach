@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   ArrowRight,
@@ -12,6 +12,7 @@ import {
 import type { Arrow } from 'react-chessboard';
 import type { AppSettings, PuzzleItem, PuzzleStatus } from '../../shared/types';
 import { ChessboardPanel } from '../components/ChessboardPanel';
+import { CoachAvatar } from '../components/CoachAvatar';
 import { api } from '../utils/api';
 import {
   formatPhaseLabel,
@@ -34,18 +35,17 @@ export function PuzzlesView({
 }: PuzzlesViewProps) {
   const [puzzles, setPuzzles] = useState<PuzzleItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<'todo' | PuzzleStatus | 'all'>('todo');
-  const [phaseFilter, setPhaseFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  // Interactive board state for active puzzle
   const [boardFen, setBoardFen] = useState('');
   const [pvStep, setPvStep] = useState(0);
   const [feedback, setFeedback] = useState<'idle' | 'continue' | 'wrong' | 'solved'>('idle');
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
+  const autoExplainedPuzzles = useRef<Set<string>>(new Set());
 
   const notationStyle = settings?.notationStyle ?? 'international';
 
@@ -53,7 +53,7 @@ export function PuzzlesView({
     setLoading(true);
     setLoadError(null);
     try {
-      const all = await api.listPuzzles({ status: 'all', phase: phaseFilter });
+      const all = await api.listPuzzles({ status: 'all' });
       setPuzzles(all);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Erreur lors du chargement des puzzles.');
@@ -64,7 +64,7 @@ export function PuzzlesView({
 
   useEffect(() => {
     void loadPuzzles();
-  }, [phaseFilter]);
+  }, []);
 
   const filteredPuzzles = useMemo(() => {
     if (statusFilter === 'todo') {
@@ -91,7 +91,20 @@ export function PuzzlesView({
     setExplainError(null);
   }, [currentPuzzle?.id]);
 
-  // Verify if multi-move PV continuation is clean and valid
+  // Auto-explain puzzle with Gemini once solved if missing and key configured
+  useEffect(() => {
+    if (
+      feedback === 'solved' &&
+      currentPuzzle &&
+      !currentPuzzle.explanation &&
+      settings?.hasGeminiKey &&
+      !autoExplainedPuzzles.current.has(currentPuzzle.id)
+    ) {
+      autoExplainedPuzzles.current.add(currentPuzzle.id);
+      void handleExplainPuzzle();
+    }
+  }, [feedback, currentPuzzle?.id]);
+
   const hasTwoMoveSequence = useMemo(() => {
     if (!currentPuzzle || currentPuzzle.pvUci.length < 3) return false;
     try {
@@ -144,7 +157,6 @@ export function PuzzlesView({
       return false;
     }
 
-    // Correct move!
     const nextFen = chess.fen();
     setBoardFen(nextFen);
 
@@ -166,7 +178,7 @@ export function PuzzlesView({
         } catch {
           setFeedback('solved');
         }
-      }, 340);
+      }, 320);
       return true;
     }
 
@@ -225,16 +237,16 @@ export function PuzzlesView({
     if (!currentPuzzle) return {};
     const styles: Record<string, React.CSSProperties> = {};
     if (pvStep === 0 && currentPuzzle.lastMoveFrom && currentPuzzle.lastMoveTo) {
-      styles[currentPuzzle.lastMoveFrom] = { backgroundColor: 'rgba(218, 179, 75, 0.28)' };
-      styles[currentPuzzle.lastMoveTo] = { backgroundColor: 'rgba(218, 179, 75, 0.42)' };
+      styles[currentPuzzle.lastMoveFrom] = { backgroundColor: 'rgba(245, 246, 130, 0.36)' };
+      styles[currentPuzzle.lastMoveTo] = { backgroundColor: 'rgba(245, 246, 130, 0.52)' };
     }
     if (hintLevel >= 1 && feedback !== 'solved') {
       const expected =
         pvStep === 0 ? currentPuzzle.bestMoveUci : currentPuzzle.pvUci[pvStep];
       if (expected && expected.length >= 2) {
         styles[expected.slice(0, 2)] = {
-          backgroundColor: 'rgba(37, 95, 62, 0.42)',
-          boxShadow: 'inset 0 0 0 3px #255F3E',
+          backgroundColor: 'rgba(129, 182, 76, 0.55)',
+          boxShadow: 'inset 0 0 0 3px #81B64C',
         };
       }
     }
@@ -247,7 +259,7 @@ export function PuzzlesView({
       {
         startSquare: currentPuzzle.bestMoveUci.slice(0, 2),
         endSquare: currentPuzzle.bestMoveUci.slice(2, 4),
-        color: 'rgba(37, 95, 62, 0.88)',
+        color: 'rgba(129, 182, 76, 0.92)',
       },
     ];
   }, [currentPuzzle, hintLevel]);
@@ -256,28 +268,20 @@ export function PuzzlesView({
   const solvedCount = puzzles.filter((p) => p.status === 'solved').length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <header className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1>Mes Puzzles personnalisés</h1>
+          <h1>Rejouer mes erreurs</h1>
           <p className="page-subtitle">
-            Chaque exercice provient directement d’une gaffe ou d’un gain manqué de tes propres parties Chess.com. Trouve le coup manqué en partie !
+            Chaque exercice vient d’une de tes vraies parties. Trouve le meilleur coup sur l’échiquier !
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span className="badge badge-neutral mono">
-            {todoCount} à travailler · {solvedCount} résolus
-          </span>
-        </div>
-      </header>
-
-      <div className="paper-card compact" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'center' }}>
         <div className="chip-row">
           {(
             [
               ['todo', `À faire (${todoCount})`],
-              ['solved', `Résolus (${solvedCount})`],
+              ['solved', `Réussis (${solvedCount})`],
               ['all', `Tous (${puzzles.length})`],
             ] as const
           ).map(([val, label]) => (
@@ -294,27 +298,11 @@ export function PuzzlesView({
             </button>
           ))}
         </div>
-
-        <select
-          className="select"
-          style={{ width: 'auto', minWidth: 180 }}
-          value={phaseFilter}
-          onChange={(e) => {
-            setPhaseFilter(e.target.value);
-            setSelectedIndex(0);
-          }}
-          aria-label="Filtrer par phase"
-        >
-          <option value="all">Toutes les phases</option>
-          <option value="opening">Ouverture</option>
-          <option value="middlegame">Milieu de jeu</option>
-          <option value="endgame">Finale</option>
-        </select>
-      </div>
+      </header>
 
       {loading ? (
-        <div className="paper-card empty-state">
-          <p>Chargement de tes puzzles…</p>
+        <div className="chess-card empty-state">
+          <p>Chargement de tes exercices…</p>
         </div>
       ) : loadError ? (
         <div className="banner error">
@@ -324,12 +312,12 @@ export function PuzzlesView({
           </button>
         </div>
       ) : !currentPuzzle ? (
-        <div className="paper-card empty-state">
-          <h2>Aucun puzzle dans cette catégorie</h2>
+        <div className="chess-card empty-state">
+          <h2>Aucun exercice disponible ici</h2>
           <p>
             {puzzles.length === 0
-              ? 'Lance une analyse de tes parties dans « Analyser » pour générer automatiquement tes premiers exercices.'
-              : 'Bravo ! Tous tes puzzles filtrés sont terminés. Change le filtre ci-dessus pour les revoir.'}
+              ? 'Lance une analyse dans « Mon Coach » pour générer tes premiers exercices à partir de tes parties.'
+              : 'Bravo ! Tu as réussi tous les exercices de cette liste.'}
           </p>
         </div>
       ) : (
@@ -339,8 +327,7 @@ export function PuzzlesView({
               <span className="player-strip-name">
                 <span className={`color-square ${currentPuzzle.playerColor}`} />
                 <span>
-                  Trait aux{' '}
-                  <strong>{currentPuzzle.playerColor === 'w' ? 'Blancs' : 'Noirs'}</strong> — Coup{' '}
+                  À toi de jouer (<strong>{currentPuzzle.playerColor === 'w' ? 'Blancs' : 'Noirs'}</strong>) · Coup{' '}
                   {currentPuzzle.moveNumber}
                 </span>
               </span>
@@ -367,7 +354,7 @@ export function PuzzlesView({
                   disabled={selectedIndex === 0}
                   onClick={() => setSelectedIndex((i) => Math.max(0, i - 1))}
                 >
-                  Précédent
+                  ← Précédent
                 </button>
                 <button
                   type="button"
@@ -383,145 +370,128 @@ export function PuzzlesView({
 
               <button type="button" className="btn btn-sm" onClick={handleRetryReset}>
                 <RotateCcw size={14} />
-                <span>Réessayer</span>
+                <span>Recommencer</span>
               </button>
             </div>
           </div>
 
-          <div className="paper-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="chess-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div>
               <div className="section-kicker">
                 {currentPuzzle.openingName} · {formatPhaseLabel(currentPuzzle.phase)}
               </div>
               <h2 style={{ marginTop: 4 }}>
-                Partie contre {currentPuzzle.opponentUsername} ({currentPuzzle.gameDate})
+                Contre {currentPuzzle.opponentUsername} ({currentPuzzle.gameDate})
               </h2>
-              <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', marginTop: 6 }}>
-                En partie, tu avais joué{' '}
-                <strong className="mono" style={{ color: 'var(--color-blunder)' }}>
-                  {formatSan(currentPuzzle.playedMoveSan, notationStyle)}
-                </strong>{' '}
-                (perte de {currentPuzzle.winPctLoss}% de chances de gain). Trouve le meilleur coup sur l’échiquier !
-              </p>
             </div>
 
-            {feedback === 'idle' && (
-              <div className="banner">
-                <span>Déplace une pièce sur l’échiquier (glisser-déposer ou clic-clic).</span>
-              </div>
-            )}
+            <div className="coach-bubble-wrap">
+              <CoachAvatar size="md" />
+              <div className="coach-bubble">
+                {feedback === 'idle' && (
+                  <p>
+                    En partie, tu avais joué{' '}
+                    <strong className="mono" style={{ color: '#C53B2B' }}>
+                      {formatSan(currentPuzzle.playedMoveSan, notationStyle)}
+                    </strong>
+                    . Déplace une pièce sur l’échiquier pour trouver le bien meilleur coup !
+                  </p>
+                )}
 
-            {feedback === 'continue' && (
-              <div className="banner success">
-                <span>Bien vu ! Trouve la suite pour concrétiser l’avantage…</span>
-              </div>
-            )}
+                {feedback === 'continue' && (
+                  <p style={{ color: '#2E7D4F', fontWeight: 600 }}>
+                    Bien vu ! Trouve maintenant le coup suivant pour conclure.
+                  </p>
+                )}
 
-            {feedback === 'wrong' && (
-              <div className="banner error">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <XCircle size={16} />
-                  Ce n’est pas le coup le plus précis. Essaie encore ou demande un indice !
-                </span>
-              </div>
-            )}
+                {feedback === 'wrong' && (
+                  <p style={{ color: '#C53B2B', display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <XCircle size={16} />
+                    <span>Ce n’est pas le meilleur coup ici. Réessaie ou clique sur « Indice » !</span>
+                  </p>
+                )}
 
-            {feedback === 'solved' && (
-              <div className="banner success">
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700 }}>
-                    <CheckCircle2 size={16} />
-                    <span>
-                      Solution :{' '}
-                      <span className="mono">
-                        {formatSan(currentPuzzle.bestMoveSan, notationStyle)}
+                {feedback === 'solved' && (
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, color: '#2E7D4F' }}>
+                      <CheckCircle2 size={17} />
+                      <span>
+                        Bravo ! La bonne suite était{' '}
+                        <span className="mono">
+                          {formatSan(currentPuzzle.bestMoveSan, notationStyle)}
+                        </span>
                       </span>
-                    </span>
-                  </div>
-                  {currentPuzzle.pvSan.length > 1 && (
-                    <div className="mono" style={{ fontSize: '0.82rem', marginTop: 4 }}>
-                      Suite Stockfish :{' '}
-                      {currentPuzzle.pvSan
-                        .slice(0, 5)
-                        .map((s) => formatSan(s, notationStyle))
-                        .join(' ')}
                     </div>
-                  )}
-                </div>
-                {selectedIndex < filteredPuzzles.length - 1 && (
+                    {currentPuzzle.explanation ? (
+                      <p style={{ marginTop: 8 }}>{currentPuzzle.explanation}</p>
+                    ) : explaining ? (
+                      <p style={{ marginTop: 8, color: '#5C564E' }}>
+                        Le Coach prépare l’explication…
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+
+                <div className="coach-bubble-actions">
                   <button
                     type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() => setSelectedIndex((i) => i + 1)}
+                    className="btn btn-sm"
+                    style={{ background: '#EFEDE9', color: '#302E2B' }}
+                    onClick={() => setHintLevel(1)}
+                    disabled={feedback === 'solved'}
                   >
-                    Suivant <ArrowRight size={14} />
+                    <Lightbulb size={14} />
+                    <span>Indice</span>
                   </button>
-                )}
+
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: '#EFEDE9', color: '#302E2B' }}
+                    onClick={handleShowSolution}
+                    disabled={feedback === 'solved'}
+                  >
+                    <Eye size={14} />
+                    <span>Voir la solution</span>
+                  </button>
+
+                  {feedback === 'solved' && !currentPuzzle.explanation && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ background: '#EFEDE9', color: '#302E2B' }}
+                      onClick={
+                        settings?.hasGeminiKey ? () => void handleExplainPuzzle() : onOpenSettings
+                      }
+                      disabled={explaining}
+                    >
+                      <Sparkles size={14} />
+                      <span>
+                        {settings?.hasGeminiKey ? 'Expliquer pourquoi' : 'Activer l’explication IA'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
-
-            <div className="chip-row">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setHintLevel(1)}
-                disabled={feedback === 'solved'}
-              >
-                <Lightbulb size={14} />
-                <span>Indice : pièce à jouer</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={handleShowSolution}
-                disabled={feedback === 'solved'}
-              >
-                <Eye size={14} />
-                <span>Voir la solution</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={
-                  settings?.hasGeminiKey ? () => void handleExplainPuzzle() : onOpenSettings
-                }
-                disabled={explaining}
-              >
-                <Sparkles size={14} />
-                <span>
-                  {explaining
-                    ? 'Explication Gemini…'
-                    : settings?.hasGeminiKey
-                      ? 'Explication du Coach IA'
-                      : 'Configurer clé Gemini'}
-                </span>
-              </button>
             </div>
 
             {explainError && <div className="banner error">{explainError}</div>}
 
-            {currentPuzzle.explanation && (
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-parchment)',
-                  border: '1px solid var(--border-stone)',
-                  fontSize: '0.9rem',
-                  lineHeight: 1.58,
-                }}
+            {feedback === 'solved' && selectedIndex < filteredPuzzles.length - 1 && (
+              <button
+                type="button"
+                className="btn btn-chess"
+                onClick={() => setSelectedIndex((i) => i + 1)}
               >
-                <strong style={{ color: 'var(--accent-felt)' }}>Explication du Coach : </strong>
-                {currentPuzzle.explanation}
-              </div>
+                <span>Exercice suivant</span>
+                <ArrowRight size={16} />
+              </button>
             )}
 
             <div
               style={{
-                borderTop: '1px solid var(--border-stone)',
                 paddingTop: 12,
+                borderTop: '1px solid var(--divider)',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
@@ -529,14 +499,14 @@ export function PuzzlesView({
               }}
             >
               <span className="mono" style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-                Tentatives : {currentPuzzle.attempts} · Réussites : {currentPuzzle.solvedCount}
+                Réussites : {currentPuzzle.solvedCount} / {currentPuzzle.attempts} essais
               </span>
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={() => onJumpToGameMove(currentPuzzle.gameId, currentPuzzle.ply)}
               >
-                <span>Revoir dans la partie</span>
+                <span>Revoir la partie complète</span>
                 <ArrowRight size={14} />
               </button>
             </div>

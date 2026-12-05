@@ -11,7 +11,6 @@ export function EvalBar({ evalCp, mate, orientation }: EvalBarProps) {
   const label = formatEval(evalCp, mate);
   const whiteWinning = mate !== null ? mate > 0 : evalCp >= 0;
 
-  // When flipped to Black's perspective, invert visual bar fill so bottom matches player side
   const bottomPct = orientation === 'white' ? whitePct : 100 - whitePct;
   const bottomIsWhite = orientation === 'white';
   const labelAtBottom =
@@ -21,22 +20,22 @@ export function EvalBar({ evalCp, mate, orientation }: EvalBarProps) {
   return (
     <div
       className="eval-bar-wrap"
-      title={`Évaluation Stockfish : ${label}`}
+      title={`Évaluation : ${label}`}
       style={{
-        background: bottomIsWhite ? '#272522' : '#f8f5ee',
+        background: bottomIsWhite ? '#403D39' : '#FFFFFF',
       }}
     >
       <div
         className="eval-bar-white"
         style={{
           height: `${bottomPct}%`,
-          background: bottomIsWhite ? '#f8f5ee' : '#272522',
+          background: bottomIsWhite ? '#FFFFFF' : '#403D39',
         }}
       />
       <span
         className={`eval-bar-label ${labelAtBottom ? 'bottom' : 'top'}`}
         style={{
-          color: whiteWinning ? '#1B1917' : '#F8F5EE',
+          color: whiteWinning ? '#262421' : '#F4F3F1',
         }}
       >
         {label}

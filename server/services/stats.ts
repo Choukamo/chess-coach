@@ -276,6 +276,6 @@ export function computeSessionStats(games: AnalyzedGameDetail[]): SessionStats {
       errorsInEndgame: countPhaseErrors('endgame'),
     },
     openings,
-    criticalMoments: momentCandidates.slice(0, 16),
+    criticalMoments: momentCandidates.slice(0, 18),
   };
 }

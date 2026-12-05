@@ -287,7 +287,7 @@ export function getStoredPreferences(): StoredAppPreferences {
         ? style
         : 'pedagogue',
     notationStyle: notation === 'french' ? 'french' : 'international',
-    defaultDepth: depthRaw ? Math.max(8, Math.min(18, Number(depthRaw) || 12)) : 12,
+    defaultDepth: depthRaw ? Math.max(8, Math.min(18, Number(depthRaw) || 10)) : 10,
     geminiApiKey: getSetting('gemini_api_key') ?? '',
   };
 }
@@ -463,6 +463,12 @@ export function saveMoveExplanation(gameId: string, ply: number, explanation: st
      VALUES (?, ?, ?, ?)
      ON CONFLICT(game_id, ply) DO UPDATE SET explanation = excluded.explanation, created_at = excluded.created_at`,
     [gameId, ply, explanation, Date.now()]
+  );
+  exec(
+    `UPDATE puzzles
+     SET explanation = ?
+     WHERE game_id = ? AND ply = ? AND (explanation IS NULL OR explanation = '')`,
+    [explanation, gameId, ply]
   );
   saveDb();
 }

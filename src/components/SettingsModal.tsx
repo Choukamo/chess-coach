@@ -58,7 +58,7 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
           <div>
             <h2 id="settings-title">Réglages du Coach</h2>
             <p style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
-              Clé API Gemini, style de coaching, notation et moteur Stockfish
+              Clé Gemini gratuite, style d’explication et notation
             </p>
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Fermer">
@@ -68,20 +68,6 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="field-group">
-            <label className="field-label" htmlFor="setting-username">
-              Pseudo Chess.com par défaut
-            </label>
-            <input
-              id="setting-username"
-              type="text"
-              className="input"
-              value={defaultUsername}
-              onChange={(e) => setDefaultUsername(e.target.value)}
-              placeholder="ex. MonPseudoChess"
-            />
-          </div>
-
-          <div className="field-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label className="field-label" htmlFor="setting-gemini-key">
                 Clé API Gemini (Google AI Studio)
@@ -90,7 +76,7 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
                 href="https://aistudio.google.com/apikey"
                 target="_blank"
                 rel="noreferrer"
-                style={{ fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                style={{ fontSize: '0.79rem', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
               >
                 Obtenir une clé gratuite <ExternalLink size={12} />
               </a>
@@ -103,7 +89,7 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
               onChange={(e) => setApiKeyInput(e.target.value)}
               placeholder={
                 settings.hasGeminiKey
-                  ? `Clé configurée (${settings.geminiKeyMasked}) — laisser vide pour conserver`
+                  ? `Clé enregistrée (${settings.geminiKeyMasked}) — laisser vide pour garder`
                   : 'Coller votre clé AIza...'
               }
             />
@@ -119,10 +105,7 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <KeyRound size={13} />
-                  Source active :{' '}
-                  <strong>
-                    {settings.geminiKeySource === 'settings' ? 'Réglages locaux' : 'Fichier .env'}
-                  </strong>
+                  Active ({settings.geminiKeySource === 'settings' ? 'Réglages' : 'Fichier .env'})
                 </span>
                 {settings.geminiKeySource === 'settings' && (
                   <button
@@ -131,14 +114,59 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
                     onClick={handleClearKey}
                     disabled={saving}
                   >
-                    Supprimer la clé enregistrée
+                    Retirer la clé
                   </button>
                 )}
               </div>
             )}
           </div>
 
+          <div className="field-group">
+            <label className="field-label" htmlFor="setting-username">
+              Pseudo Chess.com par défaut
+            </label>
+            <input
+              id="setting-username"
+              type="text"
+              className="input"
+              value={defaultUsername}
+              onChange={(e) => setDefaultUsername(e.target.value)}
+              placeholder="ex. MonPseudoChess"
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="setting-style">
+              Manière dont le Coach t’explique
+            </label>
+            <select
+              id="setting-style"
+              className="select"
+              value={coachingStyle}
+              onChange={(e) => setCoachingStyle(e.target.value as CoachingStyle)}
+            >
+              <option value="pedagogue">Débutant &amp; pédagogue (recommandé)</option>
+              <option value="direct">Direct et exigeant</option>
+              <option value="concis">Ultra-concis (points courts)</option>
+            </select>
+          </div>
+
           <div className="grid-2">
+            <div className="field-group">
+              <label className="field-label" htmlFor="setting-notation">
+                Notation des coups
+              </label>
+              <select
+                id="setting-notation"
+                className="select"
+                value={notationStyle}
+                onChange={(e) => setNotationStyle(e.target.value as NotationStyle)}
+              >
+                <option value="international">Chess.com (Nf3, Qd2)</option>
+                <option value="french">Française (Cf3, Dd2)</option>
+              </select>
+            </div>
+
             <div className="field-group">
               <label className="field-label" htmlFor="setting-model">
                 Modèle Gemini
@@ -155,59 +183,26 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
                 <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
               </select>
             </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="setting-depth">
-                Profondeur Stockfish par défaut
-              </label>
-              <select
-                id="setting-depth"
-                className="select"
-                value={defaultDepth}
-                onChange={(e) => setDefaultDepth(Number(e.target.value))}
-              >
-                <option value={10}>Rapide (prof. 10)</option>
-                <option value={12}>Équilibrée (prof. 12)</option>
-                <option value={15}>Approfondie (prof. 15)</option>
-              </select>
-            </div>
           </div>
 
           <div className="field-group">
-            <label className="field-label" htmlFor="setting-style">
-              Style de coaching IA
+            <label className="field-label" htmlFor="setting-depth">
+              Vitesse d’analyse Stockfish
             </label>
             <select
-              id="setting-style"
+              id="setting-depth"
               className="select"
-              value={coachingStyle}
-              onChange={(e) => setCoachingStyle(e.target.value as CoachingStyle)}
+              value={defaultDepth}
+              onChange={(e) => setDefaultDepth(Number(e.target.value))}
             >
-              <option value="pedagogue">Pédagogue et équilibré (bienveillant mais franc)</option>
-              <option value="direct">Direct et exigeant (style entraîneur strict)</option>
-              <option value="concis">Ultra-concis (points clés courts et actionnables)</option>
+              <option value={10}>Rapide · recommandée (prof. 10)</option>
+              <option value={12}>Équilibrée (prof. 12)</option>
+              <option value={14}>Approfondie (prof. 14)</option>
             </select>
           </div>
 
-          <div className="field-group">
-            <label className="field-label" htmlFor="setting-notation">
-              Notation des coups
-            </label>
-            <select
-              id="setting-notation"
-              className="select"
-              value={notationStyle}
-              onChange={(e) => setNotationStyle(e.target.value as NotationStyle)}
-            >
-              <option value="international">Internationale Chess.com (Nf3, Qd2, Bb5)</option>
-              <option value="french">Française (Cf3, Dd2, Fb5)</option>
-            </select>
-          </div>
-
-          <div className="banner" style={{ fontSize: '0.82rem' }}>
-            <span>
-              <strong>Moteur Stockfish actif :</strong> {settings.stockfishEngine.label}
-            </span>
+          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+            Moteur local : {settings.stockfishEngine.label}
           </div>
 
           {error && <div className="banner error">{error}</div>}
@@ -216,7 +211,7 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
             <button type="button" className="btn" onClick={onClose}>
               Annuler
             </button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
+            <button type="submit" className="btn btn-chess" disabled={saving}>
               <Save size={15} />
               <span>{saving ? 'Enregistrement…' : 'Enregistrer'}</span>
             </button>

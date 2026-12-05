@@ -1,32 +1,26 @@
-# L'Échiquier Coach — Stockfish + Gemini pour Chess.com
+# Échiquier Coach — Ton coach Chess.com personnalisé (Stockfish + Gemini)
 
-Application web locale pour analyser tes dernières parties **Chess.com**, repérer tes erreurs récurrentes grâce à **Stockfish**, obtenir un coaching personnalisé via l'API **Gemini** et t'entraîner avec des **puzzles tirés de tes propres gaffes**.
+Application web locale (interface sombre style Chess.com) pour analyser tes dernières parties **Chess.com**, repérer tes erreurs récurrentes grâce à **Stockfish**, recevoir des explications claires adaptées aux débutants via **Gemini** et rejouer tes propres gaffes sous forme d'exercices.
 
 ## Fonctionnalités principales
 
-- **Import direct Chess.com** : sélectionne tes 5, 10, 20 ou 30 dernières parties avec filtres centrés sur le **Blitz 5 min** et le **Rapide 10 min** (plus couleur, résultat et parties classées).
-- **Analyse objective Stockfish** : évaluation coup par coup, courbe d'évaluation, précision par phase (ouverture / milieu / finale), détection des gaffes, gains manqués, erreurs en zeitnot et gaffes impulsives (coups joués trop vite).
-- **Coaching IA Gemini** :
-  - Bilan global multi-parties adapté automatiquement à ton Elo Chess.com.
-  - Top des erreurs récurrentes avec liens directs vers l'échiquier (`Voir coup X →`).
-  - Plan d'entraînement concret et conseils sur tes ouvertures et ta gestion du temps.
-  - Chat contextuel sur n'importe quelle partie ou position affichée sur l'échiquier.
-- **Mes Puzzles** : exercices interactifs générés automatiquement à partir de tes propres erreurs de partie, avec indices progressifs et suivi des réussites.
-- **Historique & Progression** : base **SQLite** locale (`data/chess-coach.sqlite`) avec mise en cache des parties déjà analysées et courbes d'évolution dans le temps.
+- **Mon Coach** : lance l'analyse de tes 5, 10 ou 20 dernières parties Chess.com (cadences 5 & 10 min présélectionnées) puis obtiens un bilan simple avec tes problèmes principaux et un plan concret pour progresser.
+- **Revoir mes erreurs (revue guidée)** : l'échiquier s'ouvre directement sur tes vraies erreurs avec l'explication du Coach, un bouton **« Voir le meilleur coup »**, la navigation guidée **« Erreur suivante → »** et 4 questions toutes prêtes en 1 clic.
+- **S'entraîner** : rejoue tes propres erreurs de partie comme des puzzles avec indices progressifs et suis ton évolution dans **Ma progression** (base **SQLite** locale `data/chess-coach.sqlite`).
 
 ## Prérequis
 
 - **Node.js 20+** (recommandé : Node 22) et **npm**
 - Une **clé API Gemini gratuite** (Google AI Studio)
 
-> **Note Stockfish :** L'application embarque **Stockfish 19 WASM** via npm et fonctionne immédiatement après `npm install` sur Windows, macOS et Linux. Si tu as également un binaire `stockfish` natif installé sur ta machine (ex. `brew install stockfish` sur macOS ou `sudo apt install stockfish` sur Linux), l'application le détecte automatiquement pour analyser encore plus vite.
+> **Note Stockfish :** L'application embarque **Stockfish 19 WASM** via npm et fonctionne immédiatement après `npm install` sur Windows, macOS et Linux. Si un binaire `stockfish` natif est installé sur ta machine, l'application le détecte automatiquement.
 
 ## Installation et lancement
 
 1. **Cloner le dépôt et installer les dépendances :**
 
 ```bash
-git clone <url-du-depot>
+git clone https://github.com/Choukamo/chess-coach.git
 cd chess-coach
 npm install
 ```
@@ -34,14 +28,7 @@ npm install
 2. **Obtenir gratuitement une clé API Gemini :**
    - Rends-toi sur [Google AI Studio](https://aistudio.google.com/apikey).
    - Connecte-toi avec ton compte Google et clique sur **Create API key**.
-   - Tu peux ensuite soit :
-     - la saisir directement dans l'application via le bouton **Réglages** (recommandé, sauvegardée localement dans SQLite),
-     - soit créer un fichier `.env` à partir de `.env.example` :
-
-```bash
-cp .env.example .env
-# Puis renseigne GEMINI_API_KEY=ta_cle_ici
-```
+   - Clique sur **Réglages** dans l'application pour coller ta clé (ou copie `.env.example` vers `.env`).
 
 3. **Démarrer l'application :**
 
@@ -49,11 +36,17 @@ cp .env.example .env
 npm run dev
 ```
 
-Puis ouvre ton navigateur sur **http://localhost:5173**.
+Puis ouvre **http://localhost:5173** dans ton navigateur.
+
+> **Astuce WSL2 / Windows :** Si ton dossier est stocké dans `/mnt/c/...` sous WSL2, `npm run dev` peut mettre quelques secondes au premier chargement. Pour un chargement instantané à chaque ouverture, lance plutôt :
+> ```bash
+> npm run build && npm start
+> ```
+> puis ouvre **http://localhost:3001**.
 
 ## Scripts utiles
 
-- `npm run dev` — Lance le backend Express (port `3001`) et le frontend Vite (port `5173`).
-- `npm run build` — Compile le frontend et le serveur pour la production (`npm start`).
+- `npm run dev` — Lance l'API Express (`3001`) et Vite (`5173`) en développement.
+- `npm run build` — Compile le frontend et le serveur pour un démarrage instantané (`npm start` sur le port `3001`).
 - `npm run typecheck` — Vérifie le typage TypeScript client et serveur.
 - `npm test` — Exécute la suite de tests automatisés.

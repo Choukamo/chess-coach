@@ -91,21 +91,22 @@ function buildCoachingToneInstruction(
 ): string {
   const toneDesc =
     style === 'direct'
-      ? 'Ton direct et exigeant : va droit au but, nomme les erreurs franchement sans tourner autour du pot, tout en restant constructif.'
+      ? 'Ton direct et exigeant : va droit au but, nomme les erreurs franchement sans tourner autour du pot, tout en restant très clair et constructif.'
       : style === 'concis'
-        ? 'Ton ultra-concis : réponses courtes, listes à puces nettes, zéro bavardage, uniquement des points directement actionnables.'
-        : 'Ton pédagogue et équilibré : bienveillant mais franc, avec des explications claires, des images simples et des étapes concrètes de progression.';
+        ? 'Ton ultra-concis : réponses courtes, listes à puces nettes, zéro bavardage, uniquement des points simples et actionnables.'
+        : 'Ton chaleureux et très pédagogue, pensé pour quelqu’un qui veut progresser : explique avec des mots de tous les jours, de façon encourageante et concrète.';
 
   const notationDesc =
     notationStyle === 'french'
-      ? 'Utilise la notation française des pièces (R=Roi, D=Dame, T=Tour, F=Fou, C=Cavalier, ex: Cf3, Dd2, Fb5).'
-      : 'Utilise la notation algébrique internationale Chess.com (K=King, Q=Queen, R=Rook, B=Bishop, N=Knight, ex: Nf3, Qd2, Bb5).';
+      ? 'Quand tu cites un coup, écris TOUJOURS le nom de la pièce en français à côté de la notation (ex. « ton Cavalier en f3 (Cf3) », « ta Dame en d2 (Dd2) », « le petit roque (O-O) »).'
+      : 'Quand tu cites un coup, écris TOUJOURS le nom de la pièce en français à côté de la notation internationale Chess.com (ex. « ton Cavalier en f3 (Nf3) », « ta Dame en d2 (Qd2) », « ton Fou en b5 (Bb5) », « le petit roque (O-O) »).';
 
   return [
-    'Tu es un coach d’échecs francophone expérimenté.',
+    'Tu es un coach d’échecs francophone bienveillant qui explique à un joueur souhaitant progresser simplement.',
     toneDesc,
     notationDesc,
     describeEloBracket(avgElo),
+    'LANGAGE SIMPLE OBLIGATOIRE : n’utilise JAMAIS de jargon technique brut comme « centipions », « Win% », « MultiPV », « ply » ou « prophylaxie ». Parle de pièces non protégées, de menace directe, de double attaque, de roi en danger, de développement ou d’avantage matériel/positionnel en termes humains.',
     'RÈGLE ABSOLUE ANTI-HALLUCINATION : base uniquement ton analyse sur les coups, évaluations Stockfish, variantes PV et statistiques fournis dans le contexte. N’invente jamais de coups, de variantes ni de statistiques absentes des données.',
   ].join('\n');
 }
@@ -181,7 +182,7 @@ export async function generateSessionReport(params: {
     parPhase: params.stats.phaseStats,
     gestionTemps: params.stats.timeStats,
     topOuvertures: params.stats.openings.slice(0, 6),
-    momentsCritiques: params.stats.criticalMoments.slice(0, 14).map((m: CriticalMomentRef) => ({
+    momentsCritiques: params.stats.criticalMoments.slice(0, 18).map((m: CriticalMomentRef) => ({
       refKey: `${m.gameId}:${m.ply}`,
       gameId: m.gameId,
       ply: m.ply,
@@ -204,33 +205,33 @@ export async function generateSessionReport(params: {
     })),
   };
 
-  const prompt = `Analyse ces ${params.stats.totalGames} parties Chess.com de ${params.username} (données Stockfish objectives ci-dessous) et produis un bilan de coaching complet en français au format JSON strict.
+  const prompt = `Analyse ces ${params.stats.totalGames} parties Chess.com de ${params.username} (données Stockfish objectives ci-dessous) et produis un bilan de coaching clair et accessible en français au format JSON strict.
 
 Données de la session :
 ${JSON.stringify(compactPayload, null, 2)}
 
 Réponds UNIQUEMENT avec un objet JSON valide respectant exactement ce schéma :
 {
-  "summary": "Synthèse globale de 3 à 5 phrases sur le niveau actuel, le bilan et le levier principal de progression",
-  "strengths": ["2 à 4 points forts appuyés sur les chiffres"],
+  "summary": "Synthèse chaleureuse et simple de 3 à 4 phrases sur le niveau actuel, ce qui fonctionne et la priorité #1 pour progresser vite",
+  "strengths": ["2 à 4 points forts formulés simplement"],
   "recurringWeaknesses": [
     {
-      "title": "Nom concret du schéma d'erreur récurrent",
+      "title": "Nom simple du problème récurrent (ex: Pièces laissées sans défense, Coups joués trop vite)",
       "severity": "high" | "medium" | "low",
-      "frequency": "ex: 6 occurrences sur 10 parties",
-      "explanation": "Explication claire de pourquoi cette erreur revient dans sa façon de jouer",
-      "actionableTip": "Réflexe concret à appliquer dès la prochaine partie",
+      "frequency": "ex: 6 fois sur 10 parties",
+      "explanation": "Explication claire sans jargon de pourquoi cette erreur revient dans tes parties",
+      "actionableTip": "Réflexe concret et facile à appliquer dès la prochaine partie",
       "exampleRefs": [
-        { "gameId": "...", "ply": 24, "label": "vs adversaire — coup 12...Cf6" }
+        { "gameId": "...", "ply": 24, "label": "vs adversaire — coup 12...Nf6" }
       ]
     }
   ],
   "phaseAnalysis": {
-    "opening": "Bilan précis sur les ouvertures jouées",
-    "middlegame": "Bilan précis sur le milieu de jeu",
-    "endgame": "Bilan précis sur les finales"
+    "opening": "Bilan simple sur le début de partie",
+    "middlegame": "Bilan simple sur le milieu de partie",
+    "endgame": "Bilan simple sur les fins de partie"
   },
-  "timeManagementFeedback": "Analyse de la gestion du temps (coups trop rapides / impulsifs, zeitnot, cadences 5/10 min)",
+  "timeManagementFeedback": "Analyse simple de la gestion du temps (coups trop rapides / manque de temps en fin de partie)",
   "openingRecommendations": [
     {
       "openingName": "Nom de l'ouverture présente dans topOuvertures",
@@ -242,12 +243,12 @@ Réponds UNIQUEMENT avec un objet JSON valide respectant exactement ce schéma :
     {
       "priority": 1,
       "title": "Exercice ou habitude prioritaire",
-      "description": "Comment s'entraîner concrètement",
-      "frequency": "ex: 10 min avant chaque session"
+      "description": "Comment l'appliquer facilement",
+      "frequency": "ex: Avant chaque partie"
     }
   ],
   "keyMomentExplanations": {
-    "GAME_ID:PLY": "Explication pédagogique de 2-3 phrases pour ce moment critique précis (en citant le coup joué et la suite Stockfish)."
+    "GAME_ID:PLY": "Explication simple de 2-3 phrases pour un débutant : pourquoi le coup joué pose problème, quelle pièce/menace était en jeu, et l'idée du meilleur coup."
   }
 }
 
@@ -321,16 +322,16 @@ export async function explainMoveWithGemini(params: {
   const prompt = `Explique ce moment d'une partie ${params.game.timeControl} contre ${params.game.opponentUsername} (${params.game.playerElo} vs ${params.game.opponentElo} Elo, ouverture : ${params.game.openingName}).
 Position FEN avant le coup : ${params.move.fenBefore}
 Camp du joueur : ${params.move.color === 'w' ? 'Blancs' : 'Noirs'}
-Coup ${params.move.moveNumber} joué : ${played} (classification : ${params.move.classification}, perte : -${params.move.winPctLoss}% chances de gain)
-Évaluation avant : ${formatEvalText(params.move.evalBeforeCp, params.move.mateBefore)} -> Évaluation après : ${formatEvalText(params.move.evalAfterCp, params.move.mateAfter)}
-Meilleur coup Stockfish : ${best}
-Variante principale Stockfish : ${pv}
+Coup ${params.move.moveNumber} joué : ${played} (type : ${params.move.classification})
+Avantage avant -> après (en valeur de pions pour les Blancs) : ${formatEvalText(params.move.evalBeforeCp, params.move.mateBefore)} -> ${formatEvalText(params.move.evalAfterCp, params.move.mateAfter)}
+Meilleur coup conseillé : ${best}
+Suite recommandée : ${pv}
 ${params.move.timeSpentSeconds !== null ? `Temps passé sur ce coup : ${params.move.timeSpentSeconds}s (horloge restante : ${params.move.clockSeconds}s)` : ''}
 
-En 3 à 4 phrases maximum en français :
-1. Explique pourquoi ${played} pose problème (menace ignorée, faiblesse créée ou perte matérielle/tactique).
-2. Explique l'idée derrière ${best} et la suite ${pv}.
-3. Donne un réflexe simple à retenir en partie.`;
+Rédige une explication claire pour un joueur qui débute ou veut progresser, sans aucun jargon technique (pas de "centipions" ni de "Win%"), en 3 points courts :
+1. **Pourquoi ça pose problème :** explique simplement ce que ton coup laisse passer ou met en danger (en nommant la pièce en français).
+2. **Quoi jouer à la place :** explique l'idée simple derrière ${best} (suite : ${pv}).
+3. **Réflexe à retenir :** une règle simple pour ne plus refaire cette erreur.`;
 
   try {
     const response = await ai.models.generateContent({

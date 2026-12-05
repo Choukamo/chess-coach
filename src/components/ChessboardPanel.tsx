@@ -29,7 +29,7 @@ export function ChessboardPanel({
       ? {
           [selectedSquare]: {
             ...(highlightSquares[selectedSquare] ?? {}),
-            boxShadow: 'inset 0 0 0 3px #255F3E',
+            boxShadow: 'inset 0 0 0 3px #81B64C',
           },
         }
       : {}),
@@ -69,11 +69,11 @@ export function ChessboardPanel({
           allowDragging: interactive,
           onPieceDrop: handlePieceDrop,
           onSquareClick: handleSquareClick,
-          lightSquareStyle: { backgroundColor: '#F0D9B5' },
-          darkSquareStyle: { backgroundColor: '#B58863' },
+          lightSquareStyle: { backgroundColor: '#EBECD0' },
+          darkSquareStyle: { backgroundColor: '#739552' },
           boardStyle: {
-            borderRadius: '8px',
-            boxShadow: '0 4px 16px rgba(27, 25, 23, 0.14)',
+            borderRadius: '6px',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.42)',
           },
           animationDurationInMs: 180,
           showNotation: true,

@@ -1,15 +1,7 @@
-import {
-  Award,
-  BarChart3,
-  BookOpenCheck,
-  Crown,
-  Puzzle,
-  Search,
-  Settings,
-} from 'lucide-react';
+import { BookOpenCheck, Crown, Dumbbell, MessageSquareHeart, Settings } from 'lucide-react';
 import type { AppSettings } from '../../shared/types';
 
-export type AppTab = 'analyze' | 'report' | 'review' | 'puzzles' | 'progression';
+export type AppTab = 'coach' | 'review' | 'train';
 
 interface SidebarProps {
   activeTab: AppTab;
@@ -17,7 +9,6 @@ interface SidebarProps {
   onOpenSettings: () => void;
   settings: AppSettings | null;
   puzzleTodoCount: number;
-  sessionCount: number;
 }
 
 export function Sidebar({
@@ -26,35 +17,32 @@ export function Sidebar({
   onOpenSettings,
   settings,
   puzzleTodoCount,
-  sessionCount,
 }: SidebarProps) {
   const navItems: Array<{
     id: AppTab;
     label: string;
-    icon: typeof Search;
+    icon: typeof MessageSquareHeart;
     badge?: number;
   }> = [
-    { id: 'analyze', label: 'Analyser', icon: Search },
-    { id: 'report', label: 'Bilan Coach IA', icon: Award, badge: sessionCount || undefined },
-    { id: 'review', label: 'Parties & Échiquier', icon: BookOpenCheck },
+    { id: 'coach', label: 'Mon Coach', icon: MessageSquareHeart },
+    { id: 'review', label: 'Revoir mes erreurs', icon: BookOpenCheck },
     {
-      id: 'puzzles',
-      label: 'Mes Puzzles',
-      icon: Puzzle,
+      id: 'train',
+      label: "S'entraîner",
+      icon: Dumbbell,
       badge: puzzleTodoCount > 0 ? puzzleTodoCount : undefined,
     },
-    { id: 'progression', label: 'Progression', icon: BarChart3 },
   ];
 
   return (
     <aside className="sidebar">
       <div className="brand-block">
         <div className="brand-mark" aria-hidden="true">
-          <Crown size={20} />
+          <Crown size={19} />
         </div>
         <div>
-          <div className="brand-title">L'Échiquier Coach</div>
-          <div className="brand-caption">Stockfish + Gemini</div>
+          <div className="brand-title">Échiquier Coach</div>
+          <div className="brand-caption">Ton coach Chess.com</div>
         </div>
       </div>
 
@@ -71,7 +59,7 @@ export function Sidebar({
               onClick={() => onSelectTab(item.id)}
             >
               <span className="nav-item-left">
-                <Icon size={17} />
+                <Icon size={18} />
                 <span>{item.label}</span>
               </span>
               {item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
@@ -82,22 +70,16 @@ export function Sidebar({
 
       <div className="sidebar-footer">
         <div className="status-line">
-          <span className="status-dot ok" />
-          <span>{settings?.stockfishEngine.label ?? 'Stockfish prêt'}</span>
-        </div>
-        <div className="status-line">
           <span className={`status-dot ${settings?.hasGeminiKey ? 'ok' : 'warn'}`} />
           <span>
-            {settings?.hasGeminiKey
-              ? `Gemini (${settings.geminiModel === 'gemini-2.5-pro' ? 'Pro' : 'Flash'})`
-              : 'Clé Gemini manquante'}
+            {settings?.hasGeminiKey ? 'Coach IA prêt' : 'Clé Gemini à ajouter'}
           </span>
         </div>
         <button
           type="button"
           id="open-settings-btn"
           className="btn btn-sm"
-          style={{ width: '100%', marginTop: 4 }}
+          style={{ width: '100%', marginTop: 2 }}
           onClick={onOpenSettings}
         >
           <Settings size={15} />

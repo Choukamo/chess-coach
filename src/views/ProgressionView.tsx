@@ -51,8 +51,8 @@ export function ProgressionView({
 
   if (loading) {
     return (
-      <div className="paper-card empty-state">
-        <p>Chargement de ton historique de progression…</p>
+      <div className="chess-card empty-state">
+        <p>Chargement de ta progression…</p>
       </div>
     );
   }
@@ -70,10 +70,10 @@ export function ProgressionView({
 
   if (!data || data.sessions.length === 0) {
     return (
-      <div className="paper-card empty-state">
+      <div className="chess-card empty-state">
         <h2>Pas encore d’historique</h2>
         <p>
-          Tes sessions d’analyse seront enregistrées ici automatiquement pour suivre l’évolution de ta précision et la baisse de tes gaffes au fil du temps.
+          Tes analyses seront enregistrées ici automatiquement pour suivre ta progression au fil des semaines.
         </p>
       </div>
     );
@@ -84,41 +84,34 @@ export function ProgressionView({
   const accDelta = Math.round((latest.avgAccuracy - first.avgAccuracy) * 10) / 10;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <header className="page-header" style={{ marginBottom: 4 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <header className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1>Progression &amp; Historique</h1>
+          <h1>Ma progression</h1>
           <p className="page-subtitle">
-            Suivi longitudinal de ta précision Stockfish, de tes gaffes par partie et de ta maîtrise des puzzles personnels.
+            Suis l’évolution de ta précision et la baisse de tes gaffes au fil de tes sessions.
           </p>
         </div>
       </header>
 
-      <section className="grid-4">
+      <section className="grid-3">
         <div className="kpi-box">
           <div className="kpi-label">Sessions analysées</div>
           <div className="kpi-value">{data.sessions.length}</div>
           <div className="kpi-sub">Dernier Elo moyen : {latest.avgElo}</div>
         </div>
         <div className="kpi-box">
-          <div className="kpi-label">Dernière précision</div>
+          <div className="kpi-label">Précision récente</div>
           <div className="kpi-value">{latest.avgAccuracy}%</div>
           <div className="kpi-sub">
             {data.sessions.length > 1
               ? `${accDelta >= 0 ? '+' : ''}${accDelta}% depuis la 1re session`
-              : 'Première session de référence'}
+              : 'Première session enregistrée'}
           </div>
         </div>
         <div className="kpi-box">
-          <div className="kpi-label">Gaffes / partie (récent)</div>
-          <div className="kpi-value" style={{ color: 'var(--color-blunder)' }}>
-            {latest.blundersPerGame}
-          </div>
-          <div className="kpi-sub">+{latest.mistakesPerGame} erreurs / partie</div>
-        </div>
-        <div className="kpi-box">
-          <div className="kpi-label">Puzzles résolus</div>
-          <div className="kpi-value" style={{ color: 'var(--accent-felt)' }}>
+          <div className="kpi-label">Exercices réussis</div>
+          <div className="kpi-value" style={{ color: 'var(--chess-green)' }}>
             {data.puzzleStats.solvedCount}/{data.puzzleStats.total}
           </div>
           <div className="kpi-sub">Taux de réussite : {data.puzzleStats.successRate}%</div>
@@ -126,21 +119,25 @@ export function ProgressionView({
       </section>
 
       <section className="grid-2">
-        <div className="paper-card">
-          <div className="section-header">
-            <div>
-              <div className="section-kicker">Tendance récente</div>
-              <h2>Précision par partie (%)</h2>
-            </div>
+        <div className="chess-card">
+          <div className="section-kicker" style={{ marginBottom: 4 }}>
+            Tendance récente
           </div>
-          <div style={{ width: '100%', height: 240 }}>
+          <h2 style={{ marginBottom: 12 }}>Précision par partie (%)</h2>
+          <div style={{ width: '100%', height: 230 }}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.recentGamesTrend} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E4DDD0" />
-                <XAxis dataKey="dateLabel" stroke="#5C564E" fontSize={12} />
-                <YAxis domain={[30, 100]} stroke="#5C564E" fontSize={12} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                <XAxis dataKey="dateLabel" stroke="#B8B5B0" fontSize={12} />
+                <YAxis domain={[30, 100]} stroke="#B8B5B0" fontSize={12} />
                 <Tooltip
-                  formatter={(v: unknown) => [`${v}%`, 'Précision']}
+                  contentStyle={{
+                    background: '#262421',
+                    border: 'none',
+                    borderRadius: 8,
+                    color: '#F4F3F1',
+                  }}
+                  formatter={(v: unknown) => [`${String(v ?? '')}%`, 'Précision']}
                   labelFormatter={(_, payload) => {
                     const p = payload?.[0]?.payload as ProgressionData['recentGamesTrend'][number] | undefined;
                     return p ? `vs ${p.opponent} (${p.dateLabel})` : '';
@@ -149,7 +146,7 @@ export function ProgressionView({
                 <Line
                   type="monotone"
                   dataKey="accuracy"
-                  stroke="#255F3E"
+                  stroke="#81B64C"
                   strokeWidth={2.5}
                   dot={{ r: 3 }}
                   isAnimationActive={false}
@@ -159,26 +156,31 @@ export function ProgressionView({
           </div>
         </div>
 
-        <div className="paper-card">
-          <div className="section-header">
-            <div>
-              <div className="section-kicker">Évolution par session</div>
-              <h2>Gaffes &amp; Erreurs par partie</h2>
-            </div>
+        <div className="chess-card">
+          <div className="section-kicker" style={{ marginBottom: 4 }}>
+            Évolution par session
           </div>
-          <div style={{ width: '100%', height: 240 }}>
+          <h2 style={{ marginBottom: 12 }}>Gaffes &amp; Erreurs par partie</h2>
+          <div style={{ width: '100%', height: 230 }}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.sessions} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E4DDD0" />
-                <XAxis dataKey="dateLabel" stroke="#5C564E" fontSize={12} />
-                <YAxis stroke="#5C564E" fontSize={12} />
-                <Tooltip />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                <XAxis dataKey="dateLabel" stroke="#B8B5B0" fontSize={12} />
+                <YAxis stroke="#B8B5B0" fontSize={12} />
+                <Tooltip
+                  contentStyle={{
+                    background: '#262421',
+                    border: 'none',
+                    borderRadius: 8,
+                    color: '#F4F3F1',
+                  }}
+                />
                 <Legend />
                 <Line
                   type="monotone"
                   dataKey="blundersPerGame"
                   name="Gaffes / partie"
-                  stroke="#C53B2B"
+                  stroke="#FA412D"
                   strokeWidth={2.5}
                   isAnimationActive={false}
                 />
@@ -186,7 +188,7 @@ export function ProgressionView({
                   type="monotone"
                   dataKey="mistakesPerGame"
                   name="Erreurs / partie"
-                  stroke="#C06C12"
+                  stroke="#FFA459"
                   strokeWidth={2}
                   isAnimationActive={false}
                 />
@@ -196,13 +198,11 @@ export function ProgressionView({
         </div>
       </section>
 
-      <section className="paper-card">
-        <div className="section-header">
-          <div>
-            <div className="section-kicker">Archives locales</div>
-            <h2>Toutes les sessions analysées</h2>
-          </div>
+      <section className="chess-card">
+        <div className="section-kicker" style={{ marginBottom: 4 }}>
+          Archives locales
         </div>
+        <h2 style={{ marginBottom: 12 }}>Toutes tes analyses passées</h2>
 
         <div style={{ overflowX: 'auto' }}>
           <table className="data-table">
@@ -212,7 +212,7 @@ export function ProgressionView({
                 <th>Joueur</th>
                 <th>Parties</th>
                 <th>Elo moyen</th>
-                <th>Résultats</th>
+                <th>V / N / D</th>
                 <th>Précision</th>
                 <th>Gaffes / partie</th>
                 <th>Actions</th>
@@ -228,7 +228,7 @@ export function ProgressionView({
                   <td className="mono">{s.gameCount}</td>
                   <td className="mono">{s.avgElo}</td>
                   <td className="mono">
-                    {s.wins}V / {s.draws}N / {s.losses}D
+                    {s.wins} / {s.draws} / {s.losses}
                   </td>
                   <td className="mono">{s.avgAccuracy}%</td>
                   <td className="mono">{s.blundersPerGame}</td>

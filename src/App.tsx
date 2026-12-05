@@ -3,14 +3,12 @@ import type { AppSettings, SessionDetail, SessionSummary } from '../shared/types
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar, type AppTab } from './components/Sidebar';
 import { api } from './utils/api';
-import { AnalyzeView } from './views/AnalyzeView';
-import { CoachReportView } from './views/CoachReportView';
+import { CoachHomeView } from './views/CoachHomeView';
 import { GameReviewView } from './views/GameReviewView';
-import { ProgressionView } from './views/ProgressionView';
-import { PuzzlesView } from './views/PuzzlesView';
+import { TrainView } from './views/TrainView';
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>('analyze');
+  const [activeTab, setActiveTab] = useState<AppTab>('coach');
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -56,24 +54,49 @@ export function App() {
     void refreshPuzzleCount();
   }, []);
 
-  const handleOpenSession = async (sessionId: string) => {
+  const handleSelectSession = async (sessionId: string) => {
     try {
       const detail = await api.getSession(sessionId);
       setActiveSession(detail);
       setSelectedGameId(detail.games[0]?.id ?? null);
       setSelectedPly(0);
-      setActiveTab('report');
     } catch {
-      // Keep UI responsive if session fetch fails transiently
+      // Keep UI responsive
     }
+  };
+
+  const handleOpenSessionFromTrain = async (sessionId: string) => {
+    await handleSelectSession(sessionId);
+    setActiveTab('coach');
   };
 
   const handleAnalysisComplete = async (sessionId: string) => {
     await refreshSessions(sessionId);
     await refreshPuzzleCount();
+    try {
+      const detail = await api.getSession(sessionId);
+      setActiveSession(detail);
+      setSelectedGameId(detail.games[0]?.id ?? null);
+      setSelectedPly(0);
+    } catch {
+      // ignore
+    }
   };
 
-  const handleJumpToMove = async (gameId: string, ply: number) => {
+  const handleStartGuidedReview = () => {
+    if (!activeSession) return;
+    const firstMoment = activeSession.stats.criticalMoments[0];
+    if (firstMoment) {
+      setSelectedGameId(firstMoment.gameId);
+      setSelectedPly(firstMoment.ply);
+    } else if (activeSession.games[0]) {
+      setSelectedGameId(activeSession.games[0].id);
+      setSelectedPly(0);
+    }
+    setActiveTab('review');
+  };
+
+  const handleJumpToMove = (gameId: string, ply: number) => {
     setSelectedGameId(gameId);
     setSelectedPly(ply);
     setActiveTab('review');
@@ -93,28 +116,18 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         settings={settings}
         puzzleTodoCount={puzzleTodoCount}
-        sessionCount={sessions.length}
       />
 
       <main className="main-content">
-        {activeTab === 'analyze' && (
-          <AnalyzeView
+        {activeTab === 'coach' && (
+          <CoachHomeView
             settings={settings}
-            sessions={sessions}
-            onAnalysisComplete={(sid) => void handleAnalysisComplete(sid)}
-            onOpenSession={(sid) => void handleOpenSession(sid)}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
-        )}
-
-        {activeTab === 'report' && (
-          <CoachReportView
             sessions={sessions}
             activeSession={activeSession}
-            settings={settings}
-            onSelectSession={(sid) => void handleOpenSession(sid)}
-            onSessionUpdated={setActiveSession}
-            onJumpToMove={(gid, p) => void handleJumpToMove(gid, p)}
+            onAnalysisComplete={handleAnalysisComplete}
+            onSelectSession={handleSelectSession}
+            onStartGuidedReview={handleStartGuidedReview}
+            onJumpToMove={handleJumpToMove}
             onOpenSettings={() => setSettingsOpen(true)}
             onRegenerateReport={handleRegenerateReport}
           />
@@ -134,19 +147,14 @@ export function App() {
           />
         )}
 
-        {activeTab === 'puzzles' && (
-          <PuzzlesView
+        {activeTab === 'train' && (
+          <TrainView
             settings={settings}
-            onJumpToGameMove={(gid, p) => void handleJumpToMove(gid, p)}
+            onJumpToGameMove={handleJumpToMove}
             onPuzzlesChanged={() => void refreshPuzzleCount()}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
-        )}
-
-        {activeTab === 'progression' && (
-          <ProgressionView
-            onOpenSession={(sid) => void handleOpenSession(sid)}
+            onOpenSession={(sid) => void handleOpenSessionFromTrain(sid)}
             onSessionsChanged={() => void refreshSessions()}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
       </main>
@@ -161,4 +169,5 @@ export function App() {
     </div>
   );
 }
+
 export default App;
