@@ -403,7 +403,7 @@ export interface AppSettings {
   notationStyle: NotationStyle;
   defaultDepth: number;
   hasGeminiKey: boolean;
-  geminiKeySource: 'settings' | 'env' | 'none';
+  geminiKeySource: 'browser' | 'settings' | 'env' | 'none';
   geminiKeyMasked: string | null;
   stockfishEngine: {
     mode: 'native' | 'wasm';

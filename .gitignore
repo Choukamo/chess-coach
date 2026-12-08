@@ -7,5 +7,6 @@ data/*.sqlite
 data/*.sqlite-wal
 data/*.sqlite-shm
 data/*.tmp
+public/stockfish/
 *.log
 .DS_Store

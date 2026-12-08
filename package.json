@@ -5,10 +5,12 @@
   "type": "module",
   "description": "Coach d'échecs local combinant Stockfish et Gemini pour analyser ses parties Chess.com et progresser",
   "scripts": {
-    "dev": "concurrently -n API,WEB -c green,blue \"npm run dev:server\" \"npm run dev:client\"",
+    "prepare:stockfish": "node scripts/copy-stockfish.mjs",
+    "dev": "node scripts/copy-stockfish.mjs && concurrently -n API,WEB -c green,blue \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
-    "build": "vite build && tsc -p tsconfig.server.json",
+    "build": "node scripts/copy-stockfish.mjs && vite build && tsc -p tsconfig.server.json",
+    "build:vercel": "node scripts/copy-stockfish.mjs && vite build --mode vercel",
     "start": "node dist-server/server/index.js",
     "typecheck": "tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test": "tsx --test server/tests/*.test.ts"

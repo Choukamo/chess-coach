@@ -1,4 +1,4 @@
-import { BookOpenCheck, Crown, Dumbbell, MessageSquareHeart, Settings } from 'lucide-react';
+import { BookOpenCheck, Dumbbell, MessageSquareHeart, Settings } from 'lucide-react';
 import type { AppSettings } from '../../shared/types';
 
 export type AppTab = 'coach' | 'review' | 'train';
@@ -37,9 +37,11 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <div className="brand-block">
-        <div className="brand-mark" aria-hidden="true">
-          <Crown size={19} />
-        </div>
+        <img
+          src="/logo.png"
+          alt="Logo Échiquier Coach"
+          className="brand-mark-img"
+        />
         <div>
           <div className="brand-title">Échiquier Coach</div>
           <div className="brand-caption">Ton coach Chess.com</div>

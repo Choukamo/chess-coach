@@ -93,6 +93,9 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
                   : 'Coller votre clé AIza...'
               }
             />
+            <p style={{ fontSize: '0.77rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+              Ta clé API reste enregistrée uniquement sur cet appareil (dans ton navigateur). Elle n’est jamais déployée ni partagée avec d’autres utilisateurs.
+            </p>
             {settings.hasGeminiKey && (
               <div
                 style={{
@@ -105,9 +108,16 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <KeyRound size={13} />
-                  Active ({settings.geminiKeySource === 'settings' ? 'Réglages' : 'Fichier .env'})
+                  Active (
+                  {settings.geminiKeySource === 'browser'
+                    ? 'enregistrée uniquement sur cet appareil'
+                    : settings.geminiKeySource === 'settings'
+                      ? 'Réglages'
+                      : 'Fichier .env'}
+                  )
                 </span>
-                {settings.geminiKeySource === 'settings' && (
+                {(settings.geminiKeySource === 'browser' ||
+                  settings.geminiKeySource === 'settings') && (
                   <button
                     type="button"
                     className="btn btn-sm btn-danger"
